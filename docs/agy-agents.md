@@ -21,6 +21,7 @@ Each `~/.gemini/config/agents/<profile>.md` contains:
 
 - The profile's name and purpose.
 - `mainAgent: true` and `subagent: false`: selectable by the user, without advertising new delegation targets.
+- `tools: [read_file, edit_file, write_file, run_command, manage_task, search_web]`. Without `tools`, Antigravity gives a custom agent only a small read-only default set (no shell, edit or write). This is the list agy's own migration guide writes for an agent with all tools. Native-only extras of the default agent (such as subagent, workflow and question tools) are not listed, because one name missing from agy's tool registry stops the agent from starting.
 - Native `skills` entries referencing exactly the profile's resolved canonical directories, including inherited base skills and exclusions.
 - A checksum footer identifying an unchanged generated file.
 
@@ -74,5 +75,11 @@ Checked against installed Antigravity CLI **1.5.28** on macOS arm64:
 - `bun test test/effect/cli/agy-agents.test.ts` covers resolved grants/exclusions, dry-run, refresh, idempotence, preflight collision/drift protection, symlink refusal, unsupported MCP selection, executable T3 shims, native probe passthrough, literal paths/argv, private-root agent links, and preservation of cwd/environment without auth writes.
 
 These checks made no model request and did not establish a strict skill allowlist.
+
+Tool grant, checked against Antigravity CLI **1.5.29** on macOS arm64 with `agy --agent <profile> -p` model turns:
+
+- An agent exported without `tools` reported only `read_file`, `search_web`, `generate_image`, `manage_task`, `schedule` and `send_message`. It had no shell, so T3 reviewers on these rows could only read.
+- With the exported `tools` list it reported `read_file`, `write_file`, `edit_file`, `run_command`, `manage_task` and `search_web`, and ran `git --version` through its shell.
+- A list containing a name missing from agy's tool registry (`swarm`) failed with `unknown component: tool "swarm" not found in registry` and started no agent. `agy plugin validate --strict` does not check tool names.
 
 Native contracts: [agent locations and frontmatter](https://antigravity.google/docs/subagents/?tab=cli), [agent selection](https://antigravity.google/docs/cli/commands/agents/), [customization discovery](https://antigravity.google/docs/customization-discovery/?tab=cli), and [skills and budgets](https://antigravity.google/docs/skills/?tab=cli).

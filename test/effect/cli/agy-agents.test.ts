@@ -27,6 +27,8 @@ test("exports resolved skill paths without changing sources, then re-syncs idemp
   const metadata = parse(bytes.split("---\n")[1]!)
   expect(metadata).toEqual({
     name: "dev", description: "Develop deliberately", mainAgent: true, subagent: false,
+    // Omitting `tools` leaves the agent with agy's read-only default set: no shell, edit or write.
+    tools: ["read_file", "edit_file", "write_file", "run_command", "manage_task", "search_web"],
     skills: [path.join(f.root, "authored", "alpha"), path.join(f.root, "managed", "gamma")]
   })
   expect(bytes).not.toContain(path.join(f.root, "manual", "beta"))
@@ -39,6 +41,22 @@ test("exports resolved skill paths without changing sources, then re-syncs idemp
   f.save()
   expect(cli("--profile", "dev").exitCode).toBe(0)
   expect(fs.readFileSync(target, "utf8")).not.toContain(path.join(f.root, "managed", "gamma"))
+})
+
+test("refreshes an agent exported without tools so re-exported agents get a shell", () => {
+  const { agents, cli } = world()
+  expect(cli("--all").exitCode).toBe(0)
+  const target = path.join(agents, "dev.md")
+  // Rebuild the file the previous exporter wrote: same body without `tools`, with a valid ownership marker.
+  const body = fs.readFileSync(target, "utf8").replace(/\n<!-- hprof-agy v1 sha256:[a-f0-9]{64} -->\n$/, "")
+    .replace(/^tools:\n(?:  - .+\n)+/m, "")
+  expect(body).not.toContain("run_command")
+  const digest = new Bun.CryptoHasher("sha256").update(body).digest("hex")
+  fs.writeFileSync(target, `${body}\n<!-- hprof-agy v1 sha256:${digest} -->\n`)
+  const refreshed = cli("--all")
+  expect(refreshed.exitCode, refreshed.stderr.toString()).toBe(0)
+  expect(refreshed.stdout.toString()).toContain("wrote")
+  expect(parse(fs.readFileSync(target, "utf8").split("---\n")[1]!).tools).toContain("run_command")
 })
 
 test("preflights the whole selection and refuses existing, edited or symlinked native agents", () => {
