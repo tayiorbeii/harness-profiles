@@ -1,0 +1,260 @@
+/**
+ * Native child lifetime for `hprof run`.
+ *
+ * apply (owned view) → writer lock → receipt still selects this plan → spawn
+ * → wait → release. The lock spans the whole native lifetime, as in v0.1.
+ *
+ * - The child gets literal argv, the profile cwd, an explicit environment
+ *   (extendEnv false), inherited stdio, no shell, and stays in our process
+ *   group (detached false) so terminal job control reaches it.
+ * - While it runs, SIGINT/SIGTERM/SIGHUP received by hprof are forwarded to
+ *   the child exactly once each, and the CLI's own signal→interrupt handlers
+ *   are suspended (restored exactly once afterwards): the child decides how to
+ *   exit and its status is returned verbatim.
+ * - Effect interruption of the run (not an OS signal) closes the scope: the
+ *   child gets SIGTERM, then SIGKILL after `forceKillAfter`, and the lock is
+ *   released once — only if it still carries our token.
+ *
+ * Adapter-only branch (T3 Code, decision D04): `observeCallerGroupSignals`
+ * and `spawnCallerGroupChild`. There the CALLER owns the POSIX process group:
+ * T3 signals the whole group (facade-exec'd hprof and its SDK host alike) and
+ * KILLs it about one second later. hprof therefore never forwards a signal
+ * (the host already received it), never kills anything, and never detaches a
+ * child: it observes TERM/HUP/INT, waits for and reaps the host, then runs its
+ * cleanup exactly once and reports the host's native status. The outer KILL
+ * can cut that cleanup short; nothing here claims graceful completion beyond
+ * that, and leftover state must be safe for later dead-owner recovery. A signal
+ * sent to the hprof pid alone (not the group) is not a supported route: hprof
+ * keeps waiting for its host. Ordinary `hprof run` behaviour above is unchanged.
+ */
+import { Console, Effect, Scope } from "effect"
+import { spawn } from "node:child_process"
+import * as FileSystem from "effect/FileSystem"
+import { isPlatformError, type PlatformError } from "effect/PlatformError"
+import { ChildProcess, type ChildProcessSpawner } from "effect/process"
+import type { ViewHost } from "../views/host.ts"
+import { withLock } from "../views/lock.ts"
+import { files, readMetadata, Receipt } from "../views/metadata.ts"
+import { applyView, type ViewPlan, viewLocation } from "../views/transactions.ts"
+import { LaunchError, launchError } from "./errors.ts"
+import { checkExecutable, childEnvironment, defaultContribution, type LaunchContribution, type LaunchPlan, nativeInvocation, type NativeInvocation, validateForwarded } from "./invocation.ts"
+
+export const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const
+type ForwardedSignal = typeof FORWARDED_SIGNALS[number]
+
+export interface NativeOutcome {
+  /** Exit code, or null when the child died from a signal. */
+  readonly code: number | null
+  readonly signal: string | null
+}
+
+/** How long an interrupted run waits after SIGTERM before SIGKILL. */
+export const FORCE_KILL_AFTER = "5 seconds"
+
+/**
+ * Scoped: route hprof's SIGINT/SIGTERM/SIGHUP to `pid` (once per received
+ * signal), suspending existing listeners; on release remove ours and restore
+ * theirs, exactly once.
+ */
+export const forwardSignals = (pid: number): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const saved = new Map<ForwardedSignal, Array<(...args: Array<any>) => void>>()
+      const ours = new Map<ForwardedSignal, () => void>()
+      for (const signal of FORWARDED_SIGNALS) {
+        saved.set(signal, process.listeners(signal) as Array<(...args: Array<any>) => void>)
+        process.removeAllListeners(signal)
+        const forward = () => {
+          try {
+            process.kill(pid, signal)
+          } catch {
+            // the child already exited; nothing to forward to
+          }
+        }
+        ours.set(signal, forward)
+        process.on(signal, forward)
+      }
+      return { saved, ours }
+    }),
+    ({ ours, saved }) =>
+      Effect.sync(() => {
+        for (const signal of FORWARDED_SIGNALS) {
+          process.removeListener(signal, ours.get(signal)!)
+          for (const listener of saved.get(signal)!) process.on(signal, listener)
+        }
+      })
+  )
+
+const SIGNAL_IN_CAUSE = /'(SIG[A-Z0-9]+)'/
+/** The platform reports a signal death as an exitCode failure whose cause names the signal. */
+const signalOf = (error: PlatformError): string | null => {
+  if (error.reason._tag === "BadArgument" || error.reason.method !== "exitCode") return null
+  const cause = error.reason.cause
+  const match = cause instanceof Error ? SIGNAL_IN_CAUSE.exec(cause.message) : null
+  return match ? match[1]! : null
+}
+
+/** Launch report line for forwarded options that extended the profile (option names and rules only, never values). */
+export const extensionNotice = (invocation: NativeInvocation): string | null => {
+  if (invocation.extensions.length === 0) return null
+  const seen = new Map<string, string>()
+  for (const use of invocation.extensions) if (!seen.has(use.option)) seen.set(use.option, use.reason)
+  return `hprof: profile extended at launch: ${[...seen].map(([option, reason]) => `${option} (${reason})`).join("; ")}`
+}
+
+/** The launch line for forwarded options the harness's inventory doesn't list, or null when none. */
+export const unlistedNotice = (agent: string, invocation: NativeInvocation): string | null => {
+  if (invocation.unlisted.length === 0) return null
+  const names = [...new Set(invocation.unlisted)]
+  return `hprof: not in hprof's ${agent} option list, forwarded unchecked: ${names.join(", ")} (run \`bun run check:native-args\` to classify them)`
+}
+
+/** Spawn and await one native child within the current scope. Never renders the command line. */
+export const runChild = (invocation: NativeInvocation, env: Record<string, string>) =>
+  Effect.scoped(Effect.gen(function*() {
+    const handle = yield* ChildProcess.make(invocation.executable, [...invocation.args], {
+      cwd: invocation.cwd,
+      env,
+      extendEnv: false,
+      shell: false,
+      detached: false,
+      stdin: "inherit",
+      stdout: "inherit",
+      stderr: "inherit",
+      killSignal: "SIGTERM",
+      forceKillAfter: FORCE_KILL_AFTER
+    }).pipe(
+      // Platform spawn errors embed the full command line; report only the reason.
+      Effect.mapError((error) => launchError("LAUNCH_SPAWN_FAILED", `native launch failed: ${error.reason._tag}`))
+    )
+    yield* forwardSignals(handle.pid)
+    return yield* handle.exitCode.pipe(
+      Effect.map((code): NativeOutcome => ({ code, signal: null })),
+      Effect.catch((error) => {
+        const signal = signalOf(error)
+        return signal
+          ? Effect.succeed<NativeOutcome>({ code: null, signal })
+          : Effect.fail(launchError("LAUNCH_SPAWN_FAILED", `native launch failed: ${error.reason._tag}`))
+      })
+    )
+  }))
+
+export type RunPlan = ViewPlan & LaunchPlan
+
+const contributionReadiness = (contribution: LaunchContribution): LaunchError | undefined => {
+  if (contribution.readiness.ok) return undefined
+  const code = contribution.readiness.code
+  return new LaunchError({
+    code: code !== undefined && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "LAUNCH_NOT_READY",
+    message: contribution.readiness.message ?? "native context not ready"
+  })
+}
+
+/**
+ * Apply the plan's owned view and run the native child under the writer lock.
+ * Readiness, forwarded arguments and the executable are checked before any
+ * mutation.
+ */
+export const launchProfile = <E, R>(
+  plan: RunPlan,
+  replan: Effect.Effect<{ readonly id: string }, E, R>,
+  forwarded: ReadonlyArray<string>,
+  contribution: LaunchContribution = defaultContribution,
+  source: Readonly<Record<string, string | undefined>> = process.env
+) =>
+  Effect.gen(function*() {
+    const notReady = contributionReadiness(contribution)
+    if (notReady) return yield* notReady
+    yield* Effect.fromResult(validateForwarded(plan.agent, forwarded))
+    yield* Effect.fromResult(checkExecutable(contribution.replaceBaseArgs?.executable ?? plan.executable, process.platform))
+    const applied = yield* applyView({ ...plan, generated: [...(plan.generated ?? []), ...contribution.generated] }, replan)
+    const root = viewLocation(plan)
+    return yield* withLock(root, Effect.gen(function*() {
+      const receipt = yield* readMetadata(Receipt, files(root).receipt)
+      if (receipt.current !== plan.id) return yield* launchError("LAUNCH_SELECTION_CHANGED", "selection changed before launch; retry with fresh plan")
+      const invocation = yield* Effect.fromResult(nativeInvocation(plan, applied.generation, forwarded, process.platform, contribution))
+      for (const line of contribution.notices ?? []) yield* Console.error(line)
+      const unlisted = unlistedNotice(plan.agent, invocation)
+      if (unlisted !== null) yield* Console.error(unlisted)
+      const notice = extensionNotice(invocation)
+      if (notice !== null) yield* Console.error(notice)
+      return yield* runChild(invocation, childEnvironment(plan, source, contribution))
+    })).pipe(
+      Effect.mapError((error) => isPlatformError(error) ? launchError("LAUNCH_SPAWN_FAILED", `native launch failed: ${error.reason._tag}`) : error)
+    )
+  })
+
+export type LaunchRequirements = FileSystem.FileSystem | ViewHost | ChildProcessSpawner.ChildProcessSpawner
+
+/** What the caller-group observer saw while it was active (in arrival order, deduplicated). */
+export interface CallerGroupSignals {
+  readonly observed: () => ReadonlyArray<ForwardedSignal>
+}
+
+/**
+ * Adapter-only, scoped: suspend existing SIGINT/SIGTERM/SIGHUP listeners
+ * (including the CLI runtime's signal→interrupt handlers) and replace them by
+ * observers that record and do nothing else — no forwarding, no kill. On
+ * release, remove ours and restore theirs, exactly once.
+ */
+export const observeCallerGroupSignals: Effect.Effect<CallerGroupSignals, never, Scope.Scope> = Effect.map(
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const observed: Array<ForwardedSignal> = []
+      const saved = new Map<ForwardedSignal, Array<(...args: Array<any>) => void>>()
+      const ours = new Map<ForwardedSignal, () => void>()
+      for (const signal of FORWARDED_SIGNALS) {
+        saved.set(signal, process.listeners(signal) as Array<(...args: Array<any>) => void>)
+        process.removeAllListeners(signal)
+        const observe = () => {
+          if (!observed.includes(signal)) observed.push(signal)
+        }
+        ours.set(signal, observe)
+        process.on(signal, observe)
+      }
+      return { observed, saved, ours }
+    }),
+    ({ ours, saved }) =>
+      Effect.sync(() => {
+        for (const signal of FORWARDED_SIGNALS) {
+          process.removeListener(signal, ours.get(signal)!)
+          for (const listener of saved.get(signal)!) process.on(signal, listener)
+        }
+      })
+  ),
+  ({ observed }): CallerGroupSignals => ({ observed: () => [...observed] })
+)
+
+/**
+ * Adapter-only: spawn `executable args` in the caller's process group with
+ * inherited stdio and an explicit environment, and wait — uninterruptibly —
+ * until it has exited and been reaped. Resolves with its native status. The
+ * child is never signalled from here. `onSpawn` runs synchronously with the
+ * child's pid right after spawn (its errors are ignored).
+ */
+export const spawnCallerGroupChild = (
+  executable: string,
+  args: ReadonlyArray<string>,
+  options: { readonly cwd: string; readonly env: Record<string, string>; readonly onSpawn?: (pid: number) => void }
+): Effect.Effect<NativeOutcome, LaunchError> =>
+  Effect.uninterruptible(Effect.callback<NativeOutcome, LaunchError>((resume) => {
+    let settled = false
+    const settle = (effect: Effect.Effect<NativeOutcome, LaunchError>) => {
+      if (settled) return
+      settled = true
+      resume(effect)
+    }
+    const child = spawn(executable, [...args], { cwd: options.cwd, env: options.env, stdio: "inherit", shell: false, detached: false })
+    // `exit` is emitted once Node has reaped the child (waitpid).
+    child.once("exit", (code, signal) => settle(Effect.succeed({ code, signal })))
+    child.once("error", () => {
+      if (child.pid === undefined) settle(Effect.fail(launchError("LAUNCH_SPAWN_FAILED", "native launch failed: the executable could not be started")))
+    })
+    if (child.pid !== undefined && options.onSpawn) {
+      try {
+        options.onSpawn(child.pid)
+      } catch {
+        // Recording is best effort; unrecorded state is retained, never reclaimed.
+      }
+    }
+  }))

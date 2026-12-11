@@ -1,0 +1,135 @@
+// End-to-end through the public CLI (`hprof run` / `hprof remove`) with REAL OMP 19.4.1 on a
+// synthetic ordinary context (disposable HOME with ~/.omp, fake provider on a closed port, fake
+// env-named key). Observes the startup RPC `available_commands_update` only; no prompt is sent,
+// so no model request. OMP is not installed globally on this machine: set HPROF_OMP_BIN to an
+// `omp` from a disposable install of @oh-my-pi/pi-coding-agent@19.4.1 (see omp.md).
+import { afterEach, describe, expect, test } from "bun:test"
+import * as fs from "node:fs"
+import * as os from "node:os"
+import * as path from "node:path"
+
+const main = path.resolve(import.meta.dir, "../../../src/main.ts")
+const OMP = process.env.HPROF_OMP_BIN ?? "/tmp/hprof-omp/npm/node_modules/.bin/omp"
+const available = fs.existsSync(OMP)
+if (!available) console.warn(`omp-native: skipped — no OMP 19.4.1 binary at ${OMP} (set HPROF_OMP_BIN)`)
+
+const roots: Array<string> = []
+afterEach(() => {
+  for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
+})
+const write = (file: string, body: string) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, body)
+}
+const skill = (name: string, marker: string, extra = "") => `---\nname: ${name}\ndescription: ${marker} skill ${name}\n${extra}---\n# ${name}\n`
+
+const world = (opts: { mcp?: boolean } = {}) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hprof-omp-e2e-")))
+  roots.push(root)
+  const home = path.join(root, "home")
+  write(path.join(home, ".omp/agent/models.yml"), "providers:\n  fakeprov:\n    baseUrl: http://127.0.0.1:9/v1\n    api: openai-completions\n    apiKey: HPROF_FAKE_KEY\n    models:\n      - id: fake-model\n        name: Fake\n")
+  write(path.join(home, ".omp/agent/skills/alpha/SKILL.md"), skill("alpha", "NATIVE_ALPHA"))
+  write(path.join(home, ".omp/agent/skills/beta/SKILL.md"), skill("beta", "NATIVE_BETA"))
+  write(path.join(home, ".omp/agent/commands/skill:fake.md"), "---\ndescription: not a skill\n---\nfake\n")
+  write(path.join(root, "proj/.git/HEAD"), "ref: refs/heads/main\n")
+  write(path.join(root, "canonical/alpha/SKILL.md"), skill("alpha", "CANONICAL_ALPHA"))
+  write(path.join(root, "canonical/private-one/SKILL.md"), skill("private-one", "CANONICAL_PRIVATE"))
+  write(path.join(root, "canonical/ungranted/SKILL.md"), skill("ungranted", "CANONICAL_UNGRANTED"))
+  const file = path.join(root, "profiles.json")
+  write(file, JSON.stringify({
+    version: 2,
+    stateRoot: path.join(root, "state"),
+    sources: { authored: { root: path.join(root, "canonical"), origin: "authored", owner: "user" } },
+    bindings: {},
+    base: ["alpha", "private-one"],
+    profiles: { dev: { purpose: "OMP e2e", cwd: path.join(root, "proj"), add: [], exclude: [] } },
+    targets: { omp: { executable: OMP, env: ["HPROF_FAKE_KEY"] } },
+    ...(opts.mcp ? { mcp: { servers: { docs: { command: "node", args: ["/opt/docs.mjs"] } }, base: ["docs"] } } : {})
+  }, null, 2))
+  const env = { PATH: process.env.PATH!, HOME: home, TMPDIR: os.tmpdir(), HPROF_FAKE_KEY: "fake-key-not-real" }
+  return { root, home, file, env }
+}
+
+/** `hprof run ... omp degraded -- <args>`: read stdout until the startup update, then close stdin. */
+const run = async (w: ReturnType<typeof world>, native: ReadonlyArray<string>) => {
+  const child = Bun.spawn([process.execPath, main, "run", w.file, "dev", "omp", "degraded", "--", ...native], { cwd: w.root, env: w.env, stdin: "pipe", stdout: "pipe", stderr: "pipe" })
+  let out = ""
+  let update: any = null
+  const decoder = new TextDecoder()
+  const reader = (async () => {
+    for await (const chunk of child.stdout) {
+      out += decoder.decode(chunk, { stream: true })
+      for (const line of out.split("\n")) {
+        try {
+          const record = JSON.parse(line)
+          if (record.type === "available_commands_update" && update === null) {
+            update = record
+            child.stdin.end()
+          }
+        } catch {}
+      }
+    }
+  })()
+  const timer = setTimeout(() => child.kill("SIGKILL"), 90_000)
+  const [status, stderr] = await Promise.all([child.exited, new Response(child.stderr).text(), reader])
+  clearTimeout(timer)
+  if (update === null) child.stdin.end()
+  const commands: Array<{ name: string; source: string; description?: string }> = update?.commands ?? []
+  return {
+    status,
+    stderr,
+    sawUpdate: update !== null,
+    skills: commands.filter((c) => c.source === "skill").map((c) => c.name).sort(),
+    descriptions: Object.fromEntries(commands.filter((c) => c.source === "skill").map((c) => [c.name, c.description ?? ""])),
+    nonSkillPrefixed: commands.filter((c) => c.source !== "skill" && c.name.startsWith("skill:")).map((c) => c.name)
+  }
+}
+
+describe.skipIf(!available)("hprof run: OMP 19.4.1 ordinary context with the native positive filter", () => {
+  test("exactly the granted canonical skills; ungranted additions never appear; remove leaves ~/.omp alone", async () => {
+    const w = world()
+    const r = await run(w, ["--mode", "rpc", "--no-session", "--no-ui", "--offline"])
+    expect(r.sawUpdate).toBe(true)
+    expect(r.skills).toEqual(["skill:alpha", "skill:private-one"])
+    expect(r.descriptions["skill:alpha"]).toContain("CANONICAL_ALPHA") // the canonical copy won the bare name
+    expect(r.nonSkillPrefixed).toEqual(["skill:fake"]) // a skill:-prefixed command that is not a skill
+    const generations = path.join(w.root, "state/profiles/dev/omp/generations")
+    const [generation] = fs.readdirSync(generations)
+    expect(fs.readFileSync(path.join(generations, generation!, "hprof-omp.yml"), "utf-8")).toContain(JSON.stringify(path.join(generations, generation!, "skills")))
+    // Ordinary context: no profile created, no shell alias, no hprof file in ~/.omp.
+    expect(fs.existsSync(path.join(w.home, ".omp/profiles"))).toBe(false)
+    expect(fs.existsSync(path.join(w.home, ".zshrc"))).toBe(false)
+
+    write(path.join(w.root, "canonical/newskill/SKILL.md"), skill("newskill", "CANONICAL_NEW"))
+    const again = await run(w, ["--mode", "rpc", "--no-session", "--no-ui", "--offline"])
+    expect(again.skills).toEqual(["skill:alpha", "skill:private-one"])
+
+    const before = (fs.readdirSync(path.join(w.home, ".omp/agent"), { recursive: true }) as Array<string>).filter((f) => f.startsWith("skills")).sort()
+    const removed = Bun.spawnSync([process.execPath, main, "remove", w.file, "dev", "omp"], { cwd: w.root, env: w.env, stdout: "pipe", stderr: "pipe" })
+    expect(removed.exitCode).toBe(0)
+    expect(fs.readdirSync(generations)).toEqual([])
+    expect((fs.readdirSync(path.join(w.home, ".omp/agent"), { recursive: true }) as Array<string>).filter((f) => f.startsWith("skills")).sort()).toEqual(before)
+  }, 180_000)
+
+  test("a grant OMP would not load (ignoredSkills in the ordinary settings) refuses before launch", async () => {
+    const w = world()
+    write(path.join(w.home, ".omp/agent/config.yml"), "skills:\n  ignoredSkills:\n    - private-one\n")
+    const r = await run(w, ["--mode", "rpc", "--no-session", "--no-ui", "--offline"])
+    expect(r.status).not.toBe(0)
+    expect(r.sawUpdate).toBe(false)
+    expect(r.stderr).toContain("OMP_GRANT_UNAVAILABLE")
+    expect(r.stderr).toContain("private-one")
+    expect(fs.existsSync(path.join(w.root, "state/profiles/dev/omp/generations"))).toBe(false)
+  }, 120_000)
+
+  test("curated overrides and requested MCP fail explicitly", async () => {
+    const w = world()
+    const flag = await run(w, ["--skills=beta"])
+    expect(flag.status).not.toBe(0)
+    expect(flag.stderr).toContain("LAUNCH_FLAG_REFUSED")
+    const m = world({ mcp: true })
+    const mcp = await run(m, ["--mode", "rpc"])
+    expect(mcp.status).not.toBe(0)
+    expect(mcp.stderr).toContain("OMP_MCP_UNSUPPORTED")
+  }, 120_000)
+})

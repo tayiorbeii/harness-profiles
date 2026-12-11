@@ -1,0 +1,15 @@
+# Compiled artifact × Claude Code / Codex / OMP (Phase 9 crit 2, Phase 12 crit 7)
+
+The test is `test/effect/artifact/adapters-artifact.test.ts`. It builds hprof with `scripts/build.ts`, copies the binary under a new name to another directory, and runs it from a cwd with poison `.env`, `.env.local` and `bunfig.toml`. The poison sets `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CONFIG_FILES`, `HPROF_BINDINGS` and `HPROF_HOST`, and adds a preload that writes a marker. Each case drives a real native binary through `<binary> run …`. Every adapter is skipped with an explicit reason when its binary is missing.
+
+| Adapter | Cases (all at this commit, darwin-arm64) |
+| --- | --- |
+| OMP 19.4.1 (local install, `HPROF_OMP_BIN`) | Startup `available_commands_update` lists exactly the granted canonical skills: cwd-project, native-only and ungranted skills are excluded, and the canonical copy wins. Stdout is pure native protocol, and OMP's exit status 0 passes through. No `~/.omp/profiles` is created and native skills are unchanged. A grant hidden by `ignoredSkills` is refused (`OMP_GRANT_UNAVAILABLE`) with empty stdout and no generation. |
+| Claude Code 2.1.333 / 2.1.178 / 2.1.74 | A literal prompt containing `$(touch NEVER) & ; "quoted" -- after` arrives verbatim, and nothing is created. The request names the profile cwd and uses the base model snapshot. The selected skill is present; the unselected skill, user/project CLAUDE.md and user skill are absent. The Keychain item is `Claude Code-credentials` (`CLAUDE_CONFIG_DIR` untouched despite the poison `.env`). Stdout is pure stream-json, and Claude's exit status 1 is mirrored. Base settings bytes are unchanged. |
+| Codex 0.171.0 via **`--bindings`** (portable manifest + bindings file labelled `artifact-host`, binding stateRoot, source root, profile cwd, target executable and `native.codex.codexHome`) | The owned `auth.json` link sends the base fake key, with the profile model, the bound profile cwd in Codex's environment context and the canonical skill reference. Base `auth.json`/`config.toml` are unchanged. The plan shows `private-home-file-link` on the bound home. A keyring store is refused before spawn (`CODEX_KEYRING_PER_HOME`, no request, no link). The same bindings under `HPROF_HOST=other-host` fail with `BINDINGS_WRONG_HOST` before any state is created. |
+
+All cases assert the poison preload never ran and that stderr carries no poison value.
+
+**Bug found and fixed.** The tested-version read (`NativeVersion`, `src/native/compose.ts`) executed `<exe> --version` in hprof's **invoking cwd**. OMP is a Bun script, so Bun autoloaded the cwd's poisoned `bunfig.toml` preload; the marker appeared on the first run. The read now runs with cwd = its throwaway HOME. The poison marker assertion is the negative control: it failed before the fix and passes after.
+
+No real Keychain, credentials, sign-in or model request: there is a fake `security` first on PATH, a local capture endpoint answering 400, synthetic file-store `auth.json`, and OMP runs `--offline` with startup observation only.

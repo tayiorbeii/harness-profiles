@@ -1,0 +1,46 @@
+{
+  "version": 2,
+  "stateRoot": "/absolute/path/to/hprof-state",
+  "sources": {
+    "approved": {
+      "root": "/absolute/path/to/approved-skills",
+      "origin": "manual",
+      "owner": "user"
+    }
+  },
+  "bindings": {
+    "research": { "source": "approved", "path": "research" },
+    "planning": { "source": "approved", "path": "planning" },
+    "review": { "source": "approved", "path": "review" }
+  },
+  "base": ["research", "planning"],
+  "profiles": {
+    "default": {
+      "purpose": "General work with shared workflows",
+      "cwd": ".",
+      "add": [],
+      "exclude": []
+    },
+    "reviewer": {
+      "purpose": "Review work using shared workflows and a specialist skill",
+      "cwd": ".",
+      "add": ["review"],
+      "exclude": []
+    },
+    "focused-review": {
+      "purpose": "Review work without the shared planning skill",
+      "cwd": ".",
+      "add": ["review"],
+      "exclude": ["planning"]
+    }
+  },
+  "targets": {
+    "pi": { "executable": "pi", "env": [] },
+    "claude": { "executable": "claude", "env": [] },
+    "codex": { "executable": "codex", "env": [] },
+    "omp": { "executable": "omp", "env": [] }
+  },
+  "native": {
+    "claude": { "dangerouslySkipPermissions": false }
+  }
+}

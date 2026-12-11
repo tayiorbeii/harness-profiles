@@ -1,0 +1,13 @@
+#!/bin/sh
+
+rules=$(mktemp) || exit 1
+trap 'rm -f "$rules"' EXIT
+
+git show :.gitignore > "$rules" || exit 1
+ignored=$(git ls-files --cached --ignored --exclude-from="$rules") || exit 1
+
+if [ -n "$ignored" ]; then
+  printf '%s\n' 'Commit blocked because tracked or staged files match .gitignore.' >&2
+  printf '%s\n' 'Find them with git ls-files -ci --exclude-per-directory=.gitignore.' >&2
+  exit 1
+fi

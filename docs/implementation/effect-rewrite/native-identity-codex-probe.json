@@ -1,0 +1,228 @@
+{
+  "kind": "Codex identity/curation probe; disposable dirs; synthetic API-key auth.json (file store); local 400 capture endpoint",
+  "version": "codex-cli 0.171.0",
+  "platform": "darwin",
+  "results": [
+    {
+      "name": "ordinary: CODEX_HOME=base",
+      "codexHome": "<tmp>/base",
+      "args": [
+        "exec",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "probe"
+      ],
+      "exit": {
+        "code": 1,
+        "signal": null
+      },
+      "requests": 1,
+      "authorization": "base fake key",
+      "model": "base-model-marker",
+      "markers": [
+        "BASE_AGENTS_MARKER",
+        "PROJ_AGENTS_MARKER",
+        "HOME_SKILL_MARKER",
+        "BASE_HOME_SKILL_MARKER",
+        "PROJ_SKILL_MARKER"
+      ],
+      "stdoutHead": "",
+      "stderrTail": [
+        "warning: Model metadata for `base-model-marker` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
+        "ERROR: {\"error\":{\"message\":\"hprof probe endpoint\",\"type\":\"invalid_request_error\",\"code\":\"probe\"}}",
+        "ERROR: {\"error\":{\"message\":\"hprof probe endpoint\",\"type\":\"invalid_request_error\",\"code\":\"probe\"}}"
+      ]
+    },
+    {
+      "name": "private CODEX_HOME + auth.json symlink to base + generated config",
+      "codexHome": "<tmp>/private",
+      "args": [
+        "exec",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "probe"
+      ],
+      "exit": {
+        "code": 1,
+        "signal": null
+      },
+      "requests": 1,
+      "authorization": "base fake key",
+      "model": "profile-model-marker",
+      "markers": [
+        "PROJ_AGENTS_MARKER",
+        "HOME_SKILL_MARKER",
+        "PROJ_SKILL_MARKER",
+        "PROFILE_INSTRUCTIONS_MARKER"
+      ],
+      "stdoutHead": "",
+      "stderrTail": [
+        "warning: Model metadata for `profile-model-marker` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
+        "ERROR: {\"error\":{\"message\":\"hprof probe endpoint\",\"type\":\"invalid_request_error\",\"code\":\"probe\"}}",
+        "ERROR: {\"error\":{\"message\":\"hprof probe endpoint\",\"type\":\"invalid_request_error\",\"code\":\"probe\"}}"
+      ]
+    },
+    {
+      "name": "private CODEX_HOME without auth.json",
+      "codexHome": "<tmp>/private-noauth",
+      "args": [
+        "exec",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "probe"
+      ],
+      "exit": {
+        "code": 1,
+        "signal": null
+      },
+      "requests": 1,
+      "authorization": "none",
+      "model": "profile-model-marker",
+      "markers": [
+        "PROJ_AGENTS_MARKER",
+        "HOME_SKILL_MARKER",
+        "PROJ_SKILL_MARKER",
+        "PROFILE_INSTRUCTIONS_MARKER"
+      ],
+      "stdoutHead": "",
+      "stderrTail": [
+        "warning: Model metadata for `profile-model-marker` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
+        "ERROR: {\"error\":{\"message\":\"hprof probe endpoint\",\"type\":\"invalid_request_error\",\"code\":\"probe\"}}",
+        "ERROR: {\"error\":{\"message\":\"hprof probe endpoint\",\"type\":\"invalid_request_error\",\"code\":\"probe\"}}"
+      ]
+    },
+    {
+      "name": "exec --ignore-user-config, CODEX_HOME=base, provider/model overlays",
+      "codexHome": "<tmp>/base",
+      "args": [
+        "exec",
+        "--ignore-user-config",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "-c",
+        "model_providers.capture={ name = \"capture\", base_url = \"http://127.0.0.1:<port>/v1\", wire_api = \"responses\", requires_openai_auth = true }",
+        "-c",
+        "model_provider=\"capture\"",
+        "-c",
+        "model=\"overlay-model-marker\"",
+        "probe"
+      ],
+      "exit": {
+        "code": 1,
+        "signal": null
+      },
+      "requests": 1,
+      "authorization": "base fake key",
+      "model": "overlay-model-marker",
+      "markers": [
+        "BASE_AGENTS_MARKER",
+        "PROJ_AGENTS_MARKER",
+        "HOME_SKILL_MARKER",
+        "BASE_HOME_SKILL_MARKER",
+        "PROJ_SKILL_MARKER"
+      ],
+      "stdoutHead": "",
+      "stderrTail": [
+        "warning: Model metadata for `overlay-model-marker` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
+        "ERROR: {\"error\":{\"message\":\"hprof probe endpoint\",\"type\":\"invalid_request_error\",\"code\":\"probe\"}}",
+        "ERROR: {\"error\":{\"message\":\"hprof probe endpoint\",\"type\":\"invalid_request_error\",\"code\":\"probe\"}}"
+      ]
+    },
+    {
+      "name": "login status via private symlink",
+      "codexHome": "<tmp>/private",
+      "args": [
+        "login",
+        "status"
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "requests": 0,
+      "authorization": null,
+      "model": null,
+      "markers": [],
+      "stdoutHead": "",
+      "stderrTail": [
+        "API key configured - sk-proj-***00000",
+        "Authentication is checked when you send a request."
+      ]
+    },
+    {
+      "name": "login status, private without auth",
+      "codexHome": "<tmp>/private-noauth",
+      "args": [
+        "login",
+        "status"
+      ],
+      "exit": {
+        "code": 1,
+        "signal": null
+      },
+      "requests": 0,
+      "authorization": null,
+      "model": null,
+      "markers": [],
+      "stdoutHead": "",
+      "stderrTail": [
+        "Not logged in"
+      ]
+    }
+  ],
+  "after": {
+    "baseAuthUnchanged": true,
+    "privateAuthStillSymlink": true,
+    "privateHomeFiles": [
+      ".sandbox_migration",
+      ".tmp",
+      "auth.json",
+      "config.toml",
+      "goals_1.sqlite",
+      "goals_1.sqlite-shm",
+      "goals_1.sqlite-wal",
+      "installation_id",
+      "logs_2.sqlite",
+      "logs_2.sqlite-shm",
+      "logs_2.sqlite-wal",
+      "memories_1.sqlite",
+      "memories_1.sqlite-shm",
+      "memories_1.sqlite-wal",
+      "queue_1.sqlite",
+      "queue_1.sqlite-shm",
+      "queue_1.sqlite-wal",
+      "shell_snapshots",
+      "skills",
+      "state_5.sqlite",
+      "state_5.sqlite-shm",
+      "state_5.sqlite-wal",
+      "tmp"
+    ],
+    "baseHomeFiles": [
+      ".sandbox_migration",
+      ".tmp",
+      "AGENTS.md",
+      "auth.json",
+      "config.toml",
+      "goals_1.sqlite",
+      "goals_1.sqlite-shm",
+      "goals_1.sqlite-wal",
+      "installation_id",
+      "logs_2.sqlite",
+      "logs_2.sqlite-shm",
+      "logs_2.sqlite-wal",
+      "memories_1.sqlite",
+      "memories_1.sqlite-shm",
+      "memories_1.sqlite-wal",
+      "queue_1.sqlite",
+      "queue_1.sqlite-shm",
+      "queue_1.sqlite-wal",
+      "shell_snapshots",
+      "skills",
+      "state_5.sqlite",
+      "state_5.sqlite-shm",
+      "state_5.sqlite-wal",
+      "tmp"
+    ]
+  }
+}

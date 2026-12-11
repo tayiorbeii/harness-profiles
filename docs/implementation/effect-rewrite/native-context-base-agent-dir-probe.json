@@ -1,0 +1,171 @@
+{
+  "kind": "real pi CLI (dist/bundle/cli.js) in RPC mode; synthetic base agent dir/HOME/project; PI_OFFLINE=1; no prompt sent",
+  "nativePi": "1.4.0",
+  "platform": "darwin",
+  "node": "v24.22.2",
+  "results": {
+    "r0_ordinary": {
+      "args": [
+        "--session-dir",
+        "<tmp>/ordinary-sessions",
+        "-e",
+        "<tmp>/profile/ext/probe-ext.js"
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "model": "fakeprov/fake-model",
+      "thinkingLevel": "off",
+      "sessionFileUnder": "other",
+      "commands": [
+        "extension:llama",
+        "extension:mcp",
+        "prompt:base-auto-prompt",
+        "prompt:base-decl-prompt",
+        "skill:skill:base-auto-skill",
+        "skill:skill:base-decl-skill",
+        "skill:skill:base-pkg-skill",
+        "skill:skill:home-agents-skill",
+        "skill:skill:proj-skill"
+      ],
+      "markers": [
+        "ext-base-auto",
+        "ext-base-decl",
+        "ext-base-pkg",
+        "ext-profile-probe",
+        "ext-proj",
+        "mcp-base",
+        "mcp-proj"
+      ],
+      "systemPromptMarkers": [
+        "BASE_AGENTS_MARKER",
+        "BASE_SYSTEM_MARKER",
+        "PROJ_AGENTS_MARKER",
+        "PROJ_APPEND_MARKER"
+      ],
+      "themes": [],
+      "stderrTail": []
+    },
+    "r1_curated": {
+      "args": [
+        "--session-dir",
+        "<tmp>/profile/sessions",
+        "--no-extensions",
+        "-e",
+        "<tmp>/profile/ext/probe-ext.js",
+        "--no-skills",
+        "--skill",
+        "<tmp>/profile/skills/selected-skill",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-mcp",
+        "--no-approve"
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "model": "fakeprov/fake-model",
+      "thinkingLevel": "off",
+      "sessionFileUnder": "profile",
+      "commands": [
+        "skill:skill:selected-skill"
+      ],
+      "markers": [
+        "ext-profile-probe"
+      ],
+      "systemPromptMarkers": [
+        "BASE_SYSTEM_MARKER",
+        "BASE_APPEND_MARKER"
+      ],
+      "themes": [],
+      "stderrTail": []
+    },
+    "r2_curated_prompts": {
+      "args": [
+        "--session-dir",
+        "<tmp>/profile/sessions",
+        "--no-extensions",
+        "-e",
+        "<tmp>/profile/ext/probe-ext.js",
+        "--no-skills",
+        "--skill",
+        "<tmp>/profile/skills/selected-skill",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-mcp",
+        "--no-approve",
+        "--system-prompt",
+        "<tmp>/profile/empty.md",
+        "--append-system-prompt",
+        "<tmp>/profile/empty.md"
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "model": "fakeprov/fake-model",
+      "thinkingLevel": "off",
+      "sessionFileUnder": "profile",
+      "commands": [
+        "skill:skill:selected-skill"
+      ],
+      "markers": [
+        "ext-profile-probe"
+      ],
+      "systemPromptMarkers": [],
+      "themes": [],
+      "stderrTail": []
+    },
+    "r3_overrides": {
+      "args": [
+        "--session-dir",
+        "<tmp>/profile/sessions",
+        "--no-extensions",
+        "-e",
+        "<tmp>/profile/ext/probe-ext.js",
+        "--no-skills",
+        "--skill",
+        "<tmp>/profile/skills/selected-skill",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-mcp",
+        "--no-approve",
+        "--provider",
+        "fakeprov",
+        "--model",
+        "fake-override",
+        "--thinking",
+        "medium"
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "model": "fakeprov/fake-override",
+      "thinkingLevel": "off",
+      "sessionFileUnder": "profile",
+      "commands": [
+        "skill:skill:selected-skill"
+      ],
+      "markers": [
+        "ext-profile-probe"
+      ],
+      "systemPromptMarkers": [
+        "BASE_SYSTEM_MARKER",
+        "BASE_APPEND_MARKER"
+      ],
+      "themes": [],
+      "stderrTail": []
+    }
+  },
+  "baseAgentDirFilesCreatedByRuns": [
+    "base/models-store.json"
+  ],
+  "profileFiles": [],
+  "settingsUnchanged": true
+}

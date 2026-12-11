@@ -1,0 +1,104 @@
+{
+  "commit": "3f10f4d6e8f97673aa693ff92375d775f6fc7b85",
+  "dirty": false,
+  "bun": "1.4.5",
+  "target": "bun-linux-arm64 (cross-compiled with the pinned Bun; Bun fetched its official linux-aarch64 runtime for this version)",
+  "binarySha256": "4d5407d36b3667169704991a7aa832dc3d9ad9e89884410cb82a44cb8170b121",
+  "execution": "docker node:24-bookworm-slim sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e via local Colima (Linux arm64 VM), --network none, --pull never, read-only work dir only",
+  "smoke": {
+    "kind": "hprof-artifact-smoke",
+    "platform": "linux",
+    "arch": "arm64",
+    "os": "6.8.0-100-generic",
+    "runner": "node v24.20.0",
+    "binarySha256": "4d5407d36b3667169704991a7aa832dc3d9ad9e89884410cb82a44cb8170b121",
+    "relocatedAs": "renamed-tool",
+    "passed": true,
+    "checks": [
+      {
+        "name": "version and help run without the source tree; startup autoload disabled",
+        "ok": true,
+        "detail": "hprof v0.2.0"
+      },
+      {
+        "name": "self-invocation names the relocated binary with no script argument",
+        "ok": true
+      },
+      {
+        "name": "plan resolves complete YAML frontmatter and selected MCP only; creates nothing",
+        "ok": true
+      },
+      {
+        "name": "typed value-safe errors: malformed YAML and secret-bearing MCP",
+        "ok": true
+      },
+      {
+        "name": "run: literal argv, cwd, explicit inherited env only, stdin/stdout passthrough, native status",
+        "ok": true
+      },
+      {
+        "name": "signal (trap): SIGTERM forwarded once; native outcome mirrored; lock held during run, released after",
+        "ok": true,
+        "detail": {
+          "code": 143,
+          "signal": null,
+          "lockHeld": true,
+          "lockAfter": false
+        }
+      },
+      {
+        "name": "signal (die): SIGTERM forwarded once; native outcome mirrored; lock held during run, released after",
+        "ok": true,
+        "detail": {
+          "code": null,
+          "signal": "SIGTERM",
+          "lockHeld": true,
+          "lockAfter": false
+        }
+      },
+      {
+        "name": "owned view lifecycle: remove preserves sources; recover takes over a dead writer lock only",
+        "ok": true
+      },
+      {
+        "name": "forged native ownership cannot delete private identity or unrelated state",
+        "ok": true
+      },
+      {
+        "name": "ordinary native settings are never touched",
+        "ok": true
+      },
+      {
+        "name": "v2 shared Pi from a synthetic base: sdk-host refused (PI_PACKAGE_UNBOUND, no Pi package in the artifact env) before any write; isolated plans; base untouched",
+        "ok": true,
+        "detail": {
+          "route": "sdk-host",
+          "readiness": "PI_PACKAGE_UNBOUND"
+        }
+      },
+      {
+        "name": "--bindings: a portable manifest resolves through a host's bindings file with visible origins; wrong host refused before writes",
+        "ok": true
+      },
+      {
+        "name": "drafts and report are read-only",
+        "ok": true
+      },
+      {
+        "name": "render hermes on a fixture profile: desired fragment and diff, nothing written, secrets not read",
+        "ok": true
+      }
+    ]
+  },
+  "implementationTrees": {
+    "src": "48e963979cfd360860d91cf37f844ac5b7294a3b",
+    "scripts": "a09d6d06eadb3b74bceb39072c36f4478f2d8409",
+    "test": "8f3dc1f913ce2d9e56b778c44c03e9092444324c"
+  },
+  "inputSha256": {
+    "package.json": "c7f045ef316de830e87b6cb971bf4cd8a5fcc820bb10a14f9bd40c301433d67a",
+    "bun.lock": "38de4ddceb1ecbe4b4b284f5594d9f83bed00ee0577a5ab3c5c83e4778029258",
+    "tsconfig.json": "eed076afd8d4635e5c90c943ab4602a4125954698dc56780872cb0dc885436db"
+  },
+  "qualificationScope": "Executed from this exact implementation before documentation-only finalization of the single initial commit. Recorded build commit is measurement provenance, not an additional published ancestor."
+}

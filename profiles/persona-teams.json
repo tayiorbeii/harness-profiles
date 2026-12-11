@@ -1,0 +1,132 @@
+{
+  "description": "Curated skill-selection recipe, not a complete hprof manifest. See docs/persona-profiles.md for configuration and provenance.",
+  "upstream": {
+    "url": "https://github.com/tayiorbeii/pi-persona-teams.git",
+    "reviewedCommit": "296f451b32c52224fb5488e08639407e855f7a9e",
+    "skillsDirectory": "skills"
+  },
+  "profiles": {
+    "ux-researcher": {
+      "purpose": "Plan unbiased customer interviews, synthesize needs, and test product and UX assumptions with evidence",
+      "skills": [
+        "mom-test",
+        "jobs-to-be-done",
+        "continuous-discovery",
+        "lean-ux",
+        "design-sprint",
+        "ux-heuristics"
+      ]
+    },
+    "ui-designer": {
+      "purpose": "Design clear everyday product interfaces with usable layouts, typography, feedback, and interaction states",
+      "skills": [
+        "refactoring-ui",
+        "design-everyday-things",
+        "ux-heuristics",
+        "microinteractions",
+        "web-typography"
+      ]
+    },
+    "creative-director": {
+      "purpose": "Create distinctive brand and editorial web experiences without sacrificing typography or browser performance",
+      "skills": [
+        "top-design",
+        "web-typography",
+        "refactoring-ui",
+        "high-perf-browser"
+      ]
+    },
+    "ios-designer": {
+      "purpose": "Design native iPhone and iPad experiences around Apple conventions, accessibility, and clear interaction feedback",
+      "skills": [
+        "ios-hig-design",
+        "design-everyday-things",
+        "microinteractions",
+        "ux-heuristics"
+      ]
+    },
+    "product-strategist": {
+      "purpose": "Choose product outcomes, validate risky assumptions, and shape small valuable bets for empowered teams",
+      "skills": [
+        "inspired-product",
+        "lean-startup",
+        "jobs-to-be-done",
+        "continuous-discovery",
+        "37signals-way"
+      ]
+    },
+    "positioning-strategist": {
+      "purpose": "Define differentiated market positioning, best-fit customers, and a focused technology go-to-market beachhead",
+      "skills": [
+        "obviously-awesome",
+        "blue-ocean-strategy",
+        "crossing-the-chasm",
+        "jobs-to-be-done"
+      ]
+    },
+    "growth-marketer": {
+      "purpose": "Design customer acquisition plans, assessment funnels, and ethical evidence-based conversion experiments",
+      "skills": [
+        "one-page-marketing",
+        "cro-methodology",
+        "scorecard-marketing",
+        "influence-psychology",
+        "contagious"
+      ]
+    },
+    "brand-storyteller": {
+      "purpose": "Turn clear positioning into memorable customer-centered website copy, pitches, and brand narratives",
+      "skills": [
+        "storybrand-messaging",
+        "made-to-stick",
+        "obviously-awesome"
+      ]
+    },
+    "sales-strategist": {
+      "purpose": "Design valuable offers, repeatable B2B sales pipelines, and ethical negotiation plans without sending outreach",
+      "skills": [
+        "hundred-million-offers",
+        "predictable-revenue",
+        "negotiation",
+        "influence-psychology"
+      ]
+    },
+    "retention-designer": {
+      "purpose": "Diagnose activation and retention friction and design ethical habit loops, motivation, and progress feedback",
+      "skills": [
+        "improve-retention",
+        "hooked-ux",
+        "drive-motivation",
+        "microinteractions"
+      ]
+    },
+    "software-craftsperson": {
+      "purpose": "Write readable code and simplify existing implementations through small tested behavior-preserving refactorings",
+      "skills": [
+        "clean-code",
+        "refactoring-patterns",
+        "software-design-philosophy",
+        "pragmatic-programmer"
+      ]
+    },
+    "systems-architect": {
+      "purpose": "Design domain boundaries and data-intensive systems with explicit scaling, consistency, and production-resilience tradeoffs",
+      "skills": [
+        "clean-architecture",
+        "domain-driven-design",
+        "software-design-philosophy",
+        "system-design",
+        "ddia-systems",
+        "release-it"
+      ]
+    },
+    "team-operator": {
+      "purpose": "Improve team operating rhythms, scope discipline, accountability, and intrinsic motivation without imposing unnecessary ceremony",
+      "skills": [
+        "traction-eos",
+        "37signals-way",
+        "drive-motivation"
+      ]
+    }
+  }
+}

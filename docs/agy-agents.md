@@ -1,0 +1,78 @@
+# Antigravity CLI native agent export
+
+`scripts/agy-agents.ts` maps existing harness profiles to Antigravity custom agents. It does not implement the unsupported hprof Antigravity launch adapter.
+
+## Apply and refresh
+
+From this checkout, with dependencies installed:
+
+```sh
+bun scripts/agy-agents.ts --all --dry-run
+bun scripts/agy-agents.ts --all
+agy --agent ui-expert
+agy --agent systems-architect
+```
+
+The script reads the registered manifest (`$HPROF_CONFIG` or `~/.config/hprof/default.json`) and calls `hprof resolve` from this checkout for every selected profile. `$HPROF_BINDINGS` is honored by resolution. `--manifest <file>` selects an unregistered manifest; `--agents-dir <dir>` changes the export destination. `HPROF_BIN` optionally selects an installed hprof executable instead of the source CLI.
+
+Use `--profile <name>` (repeatable) instead of `--all` to update a subset. Agent names match profile keys; aliases are not separately exported. `/agents` selects these agents interactively; `agy agents` lists discovered names. No agent session is started by the export.
+
+Each `~/.gemini/config/agents/<profile>.md` contains:
+
+- The profile's name and purpose.
+- `mainAgent: true` and `subagent: false`: selectable by the user, without advertising new delegation targets.
+- Native `skills` entries referencing exactly the profile's resolved canonical directories, including inherited base skills and exclusions.
+- A checksum footer identifying an unchanged generated file.
+
+No skills, credentials, model configuration, permission settings, hooks, plugins, or native discovery manifests are copied or modified. Native settings for those resources remain in effect. Profile cwd, harness-specific extensions/settings, and aliases are not translated.
+
+## Scope and safe re-runs
+
+This export is **not strict curation**: native ambient skills, rules, plugins, project instructions, and MCP servers can still be visible. A profile with any effective MCP grants is refused before writes, because this bridge cannot translate them. The hprof manifest and its supported launch targets remain unchanged.
+
+The entire selection is resolved and checked for collisions before any agent is written. Existing native folder agents, symlinks, unowned files, and locally modified generated files are refused. A checksum is an ownership/drift marker, not a security boundary. Byte-identical re-runs do not rewrite files. Changed agents are written to a temporary file and atomically renamed; a crash leaves either the old or new complete agent. A partially completed multi-profile run can be re-run. Same-user concurrent editors are not coordinated by a lock.
+
+Removed profiles are not automatically deleted. Delete an unwanted generated agent explicitly; rerunning exports only the requested current profiles. Skill contents stay at their canonical paths, so edits there do not require copying; re-export when profile membership or purpose changes. Start a new native session after updating definitions; running-session reload is not claimed.
+
+Antigravity's own skill preloading and customization budgets still apply. No model-facing context size or successful live skill execution is claimed by export validation.
+
+## T3 Code provider rows
+
+Prepare optional POSIX launch shims alongside the native agent export:
+
+```sh
+bun scripts/agy-agents.ts --all \
+  --t3-bin-dir "$HOME/.local/state/hprof/integrations/t3-agy/bin" --dry-run
+bun scripts/agy-agents.ts --all \
+  --t3-bin-dir "$HOME/.local/state/hprof/integrations/t3-agy/bin"
+```
+
+`--agy-bin <absolute-file>` optionally pins the native executable (otherwise `agy` on PATH). Every shim is `<t3-bin-dir>/<profile>/agy`. The **`agy` basename matters**: T3 rejects custom Antigravity paths whose basename (or resolved basename) is neither `agy` nor `antigravity`. Version and `acp --help` probes pass through unchanged.
+
+In T3 **Settings → Providers → Add provider**, select **Antigravity**, then set:
+
+- Label: `hprof <profile> (agy)`.
+- Instance ID: `antigravity_hprof_<profile_with_underscores>`.
+- Binary path: the absolute `<t3-bin-dir>/<profile>/agy` path.
+- Sign-in method: keep your intended native authentication method.
+
+The exporter prepares files only; it never creates T3 rows or edits T3 settings. Register through T3's native UI and retain its actual instance IDs. Re-running the exporter refreshes shims without duplicating rows. Native authentication may need checking or sign-in; no credentials are copied to make a row appear ready.
+
+T3 passes `acp --gemini-dir <private-root> --app-data-dir antigravity-acp`. For real ACP invocations, the shim adds a single canonical agent-file symlink under that root's `config/agents/`, refusing conflicting files, then appends `--agent <profile>`. The root is taken from the native argument (or `GEMINI_HOME`), not substituted with your ordinary home. T3's native auth, app-data path, environment, permissions, cwd, stdio and process lifetime stay intact. The shim uses `exec`, not an additional background agent. Nothing links or copies auth/session files.
+
+This is a separate native Antigravity route, not the Pi/Claude Bridge adapter or an `hprof … antigravity` launch. Ambient native customizations remain available; no strict allowlist is claimed. Windows shims are not implemented.
+
+On T3 **0.1.15-nightly.20261207.5864**, generated profile shims were registered through the native UI. A native refresh reported **agy 1.5.28 / Authenticated** and listed the profiles in the composer provider/model picker, leaving pre-existing provider configurations unchanged. No model turn was submitted. Any nonsecret machine-local registration receipt (such as `STATE_ROOT/integrations/t3-agy/registration.json`), generated shims, and runtime receipts stay outside Git.
+
+## Evidence
+
+Checked against installed Antigravity CLI **1.5.28** on macOS arm64:
+
+- `agy plugin validate <disposable-export-root> --strict --json` accepted the generated agents (0 warnings/errors; generic-icon note only).
+- After applying to the global directory, `agy agents` listed the exported profile names.
+- A second application reported every exported agent unchanged.
+- `bun test test/effect/cli/agy-agents.test.ts` covers resolved grants/exclusions, dry-run, refresh, idempotence, preflight collision/drift protection, symlink refusal, unsupported MCP selection, executable T3 shims, native probe passthrough, literal paths/argv, private-root agent links, and preservation of cwd/environment without auth writes.
+
+These checks made no model request and did not establish a strict skill allowlist.
+
+Native contracts: [agent locations and frontmatter](https://antigravity.google/docs/subagents/?tab=cli), [agent selection](https://antigravity.google/docs/cli/commands/agents/), [customization discovery](https://antigravity.google/docs/customization-discovery/?tab=cli), and [skills and budgets](https://antigravity.google/docs/skills/?tab=cli).

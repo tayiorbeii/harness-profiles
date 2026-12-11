@@ -1,0 +1,241 @@
+// `hprof render ... hermes` through the public CLI on a fixture Hermes profile, plus a cross-check
+// with the REAL installed Hermes discovery code (when present) on a disposable copy of the fixture.
+import { afterAll, describe, expect, test } from "bun:test"
+import * as fs from "node:fs"
+import * as os from "node:os"
+import * as path from "node:path"
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml"
+import { hprof, SECRETS, snapshot, world } from "../../fixtures/render/world.ts"
+
+const worlds: Array<ReturnType<typeof world>> = []
+const fresh = (options?: Parameters<typeof world>[0]) => {
+  const w = world(options)
+  worlds.push(w)
+  return w
+}
+afterAll(() => {
+  for (const w of worlds) w.cleanup()
+})
+const json = (r: ReturnType<typeof hprof>) => {
+  expect(r.stderr).toBe("")
+  expect(r.status).toBe(0)
+  return JSON.parse(r.stdout)
+}
+const noSecrets = (text: string) => {
+  for (const secret of SECRETS) expect(text).not.toContain(secret)
+}
+
+describe("hprof render hermes", () => {
+  test("desired single-skill mounts, grant effects, semantic diff, negative controls and redaction", () => {
+    const w = fresh()
+    const r = json(hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--json"))
+    const dirs = ["alpha", "beta", "delta", "epsilon"].map((n) => path.join(w.skills, n))
+    expect(r.target).toEqual({ kind: "hermes-profile", path: w.hermes, configFile: path.join(w.hermes, "config.yaml"), configPresent: true })
+    expect(r.host).toEqual({ hostname: os.hostname(), platform: process.platform, arch: process.arch })
+    expect(r.runtime).toMatchObject({ version: null, source: "not-provided", qualified: false })
+    expect(parseYaml(r.fragment.text)).toEqual({ skills: { external_dirs: dirs } })
+    expect(r.export.kind).toBe("independent")
+    expect(r.grants.map((g: any) => [g.id, g.afterApply, g.mountedNow])).toEqual([
+      ["alpha", "listed", true],
+      ["beta", "shadowed-by-local", false],
+      ["delta", "disabled", false],
+      ["epsilon", "disabled-on-platform", false]
+    ])
+    expect(r.diff.externalDirs.add).toEqual(dirs.slice(1))
+    expect(r.diff.externalDirs.keep).toEqual([dirs[0]])
+    expect(r.diff.externalDirs.remove).toEqual([
+      { raw: w.store, kind: "store", names: ["s1", "s2"] },
+      { raw: "${TEAM_SKILLS}", kind: "env-reference", names: [] },
+      { raw: "/does/not/exist", kind: "missing", names: [] }
+    ])
+    // Whole-store mount is the negative control for a positive grant (A1); env references are not evaluated.
+    expect(r.negativeControls.map((n: any) => n.raw)).toEqual([w.store, "${TEAM_SKILLS}"])
+    expect(r.negativeControls[0].finding).toMatch(/whole-store mount exposes 2 skill\(s\).*A1 violation/)
+    expect(r.local).toEqual({ dir: path.join(w.hermes, "skills"), count: 2, shadows: ["beta"] })
+    expect(r.strictness.strict).toBe(false)
+    expect(r.omitted.topLevelKeys).toEqual(["model"])
+    expect(r.omitted.skillsKeys).toEqual([{ key: "hub_token", value: "<omitted>" }, { key: "inline_shell", value: false }])
+    expect(r.omitted.filesNotRead).toEqual([".env", "SOUL.md", "memories"])
+    expect(r.notes.join("\n")).toMatch(/does not mean a running gateway\/bot has reloaded it/)
+    noSecrets(JSON.stringify(r))
+    // Negative control for the redaction check itself: the raw sources DO contain the secrets.
+    const raw = [fs.readFileSync(path.join(w.hermes, "config.yaml"), "utf8"), fs.readFileSync(path.join(w.hermes, ".env"), "utf8")].join("\n")
+    expect(SECRETS.slice(0, 3).every((s) => raw.includes(s))).toBe(true)
+  })
+
+  test("human output with --diff is value-safe too", () => {
+    const w = fresh()
+    const r = hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--diff")
+    expect(r.status).toBe(0)
+    expect(r.stdout).toContain(`  + ${path.join(w.skills, "beta")}`)
+    expect(r.stdout).toContain(`  - ${w.store} [store: 2 skill(s)]`)
+    expect(r.stdout).toContain("desired fragment (not written):")
+    noSecrets(r.stdout + r.stderr)
+  })
+
+  test("deterministic and read-only: target, sources and state unchanged; nothing created", () => {
+    const w = fresh()
+    const before = { target: snapshot(w.hermes), skills: snapshot(w.skills), store: snapshot(w.store) }
+    const first = hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--json", "--runtime", w.root)
+    const second = hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--json", "--runtime", w.root)
+    expect(first.status).toBe(0)
+    expect(second.stdout).toBe(first.stdout)
+    expect({ target: snapshot(w.hermes), skills: snapshot(w.skills), store: snapshot(w.store) }).toEqual(before)
+    expect(fs.existsSync(w.state)).toBe(false)
+    // An unrecognized runtime path is reported, not executed.
+    expect(JSON.parse(first.stdout).runtime).toMatchObject({ source: "unrecognized", version: null })
+  })
+
+  test("actionable refusals: relative/missing/unrecognized target, wrong host, strict, invalid YAML, unrepresentable grants", () => {
+    const w = fresh()
+    const code = (r: ReturnType<typeof hprof>) => {
+      expect(r.status).toBe(1)
+      expect(r.stdout).toBe("")
+      return /error\[([A-Z_]+)\]/.exec(r.stderr)?.[1]
+    }
+    expect(code(hprof("render", w.file, "dev", "hermes", "--target", "relative/profile"))).toBe("RENDER_TARGET_NOT_ABSOLUTE")
+    expect(code(hprof("render", w.file, "dev", "hermes", "--target", path.join(w.root, "nope")))).toBe("RENDER_TARGET_MISSING")
+    fs.mkdirSync(path.join(w.root, "empty"))
+    expect(code(hprof("render", w.file, "dev", "hermes", "--target", path.join(w.root, "empty")))).toBe("RENDER_TARGET_UNRECOGNIZED")
+    expect(code(hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--host", "some-other-host.invalid"))).toBe("RENDER_WRONG_HOST")
+    expect(hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--host", os.hostname()).status).toBe(0)
+    expect(code(hprof("render", w.file, "dev", "hermes", "strict", "--target", w.hermes))).toBe("RENDER_STRICT_UNSUPPORTED")
+    expect(hprof("render", w.file, "dev", "hermes", "describe", "--target", w.hermes).status).toBe(0)
+
+    const broken = path.join(w.root, "broken-profile")
+    fs.mkdirSync(broken)
+    fs.writeFileSync(path.join(broken, "config.yaml"), `skills: [unclosed ${SECRETS[0]}\n`)
+    const invalid = hprof("render", w.file, "dev", "hermes", "--target", broken)
+    expect(code(invalid)).toBe("RENDER_TARGET_CONFIG_INVALID")
+    noSecrets(invalid.stderr)
+
+    // A grant whose canonical folder lives in the profile's own local skills dir is not an external mount.
+    const inside = fresh()
+    const manifest = { ...inside.manifest, sources: { authored: { root: path.join(inside.hermes, "skills"), origin: "authored", owner: "user" } }, base: ["local-only"] }
+    fs.writeFileSync(inside.file, JSON.stringify(manifest))
+    expect(code(hprof("render", inside.file, "dev", "hermes", "--target", inside.hermes))).toBe("RENDER_UNREPRESENTABLE")
+    // A canonical path containing `$` would be rewritten by Hermes' ${VAR} expansion.
+    const dollar = fresh()
+    const odd = path.join(dollar.root, "skills$x")
+    fs.cpSync(dollar.skills, odd, { recursive: true })
+    fs.writeFileSync(dollar.file, JSON.stringify({ ...dollar.manifest, sources: { authored: { root: odd, origin: "authored", owner: "user" } } }))
+    expect(code(hprof("render", dollar.file, "dev", "hermes", "--target", dollar.hermes))).toBe("RENDER_UNREPRESENTABLE")
+  })
+})
+
+describe("hprof render with local bindings (E22)", () => {
+  test("canonical paths come from the bindings file and every origin is named; no bindings → no binding fields", () => {
+    const w = fresh()
+    // Portable grant manifest: machine-local values live only in the bindings file.
+    const { stateRoot: _state, ...rest } = w.manifest
+    const portable = {
+      ...rest,
+      sources: { authored: { origin: "authored", owner: "user" } },
+      profiles: { dev: { purpose: "Render", add: [], exclude: [] } }
+    }
+    const portableFile = path.join(w.root, "profiles.portable.json")
+    fs.writeFileSync(portableFile, JSON.stringify(portable, null, 2))
+    const bindingsFile = path.join(w.root, "here.bindings.json")
+    fs.writeFileSync(bindingsFile, JSON.stringify({
+      version: 1,
+      host: "render-host",
+      stateRoot: w.state,
+      sources: { authored: { root: w.skills } },
+      profiles: { dev: { cwd: path.join(w.root, "work") } }
+    }, null, 2))
+    const run = (...extra: Array<string>) => {
+      const r = Bun.spawnSync([process.execPath, path.resolve(import.meta.dir, "../../../src/main.ts"), "render", portableFile, "dev", "hermes", "--target", w.hermes, ...extra], {
+        cwd: os.tmpdir(),
+        env: { PATH: process.env.PATH!, HOME: os.tmpdir(), HPROF_HOST: "render-host" },
+        stdout: "pipe",
+        stderr: "pipe"
+      })
+      return { status: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }
+    }
+    const bound = json(run("--bindings", bindingsFile, "--json", "--host", os.hostname()))
+    expect(bound.grants.map((g: any) => g.path)).toEqual(["alpha", "beta", "delta", "epsilon"].map((n) => path.join(w.skills, n)))
+    expect(parseYaml(bound.fragment.text).skills.external_dirs[0]).toBe(path.join(w.skills, "alpha"))
+    expect(bound.bindings).toEqual({ file: bindingsFile, host: "render-host", selectedBy: "flag" })
+    expect(bound.pathOrigins).toMatchObject({
+      "/stateRoot": `bindings:${bindingsFile}#render-host`,
+      "/sources/authored/root": `bindings:${bindingsFile}#render-host`
+    })
+    // The bindings host LABEL and the --host target-machine check are distinct and both reported.
+    expect(bound.targetHostCheck).toEqual({ expected: os.hostname(), actual: os.hostname() })
+    const text = run("--bindings", bindingsFile)
+    expect(text.status).toBe(0)
+    expect(text.stdout.trimEnd().split("\n").at(-1)).toBe(`bindings: ${bindingsFile} (bindings host render-host, flag); target host check: not requested`)
+    noSecrets(text.stdout + JSON.stringify(bound))
+    // Without bindings the output carries no binding fields (fully machine-local manifest).
+    const plain = json(hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--json"))
+    expect(["bindings", "pathOrigins", "targetHostCheck"].filter((k) => k in plain)).toEqual([])
+    expect(hprof("render", w.file, "dev", "hermes", "--target", w.hermes).stdout).not.toContain("bindings:")
+  })
+})
+
+// ------------------------------------------------------------------------------------------------
+// Real Hermes cross-check: Hermes' own discovery on a disposable COPY of the fixture profile.
+
+const hermesInstall = path.join(os.homedir(), ".hermes", "hermes-agent")
+const hermesPython = path.join(hermesInstall, "venv", "bin", "python")
+const hermesSkip = fs.existsSync(hermesPython) && fs.existsSync(path.join(hermesInstall, "tools", "skills_tool.py"))
+  ? undefined
+  : `Hermes install not found at ${hermesInstall}`
+if (hermesSkip) console.warn(`[hermes-render] real Hermes cross-check skipped: ${hermesSkip}`)
+
+/** Hermes' discovered skills for a HERMES_HOME (no network, no bytecode writes, disposable HOME). */
+const hermesDiscovery = (home: string): Record<string, string> => {
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hprof-hermes-home-")))
+  try {
+    const r = Bun.spawnSync([hermesPython, "-c", [
+      "import sys, json",
+      `sys.path.insert(0, ${JSON.stringify(hermesInstall)})`,
+      "from tools.skills_tool import _find_all_skills",
+      "print(json.dumps({s['name']: s['description'] for s in _find_all_skills()}))"
+    ].join("\n")], {
+      cwd: scratch,
+      env: { PATH: "/usr/bin:/bin", HOME: scratch, HERMES_HOME: home, PYTHONDONTWRITEBYTECODE: "1" },
+      stdout: "pipe",
+      stderr: "pipe"
+    })
+    if (r.exitCode !== 0) throw new Error(r.stderr.toString())
+    return JSON.parse(r.stdout.toString().trim().split("\n").at(-1)!)
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+describe.skipIf(hermesSkip !== undefined)("real Hermes discovery agrees with the render (installed source, disposable profile copy)", () => {
+  test("current config: whole-store mount exposes ungranted skills; applied fragment: predicted grant effects hold", () => {
+    const w = fresh()
+    const r = json(hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--json", "--runtime", path.join(os.homedir(), ".local", "bin", "hermes")))
+    expect(r.runtime).toMatchObject({ source: "package-metadata", qualified: true, version: "0.17.0" })
+    // Negative control on the CURRENT config: the store mount really exposes s1/s2 to Hermes.
+    const copy = path.join(w.root, "profile-copy")
+    fs.cpSync(w.hermes, copy, { recursive: true })
+    const config = parseYaml(fs.readFileSync(path.join(copy, "config.yaml"), "utf8"))
+    config.skills.external_dirs = config.skills.external_dirs.filter((d: string) => !d.includes("$"))
+    fs.writeFileSync(path.join(copy, "config.yaml"), stringifyYaml(config))
+    const current = hermesDiscovery(copy)
+    expect(Object.keys(current)).toEqual(expect.arrayContaining(["s1", "s2", "alpha", "local-only", "beta"]))
+    expect(current.delta).toBeUndefined()
+    expect(current["archived-old"]).toBeUndefined()
+
+    // The test (not hprof) applies the rendered fragment to the copy.
+    config.skills.external_dirs = parseYaml(r.fragment.text).skills.external_dirs
+    fs.writeFileSync(path.join(copy, "config.yaml"), stringifyYaml(config))
+    const after = hermesDiscovery(copy)
+    expect(after.s1).toBeUndefined()
+    expect(after.s2).toBeUndefined()
+    for (const grant of r.grants) {
+      if (grant.afterApply === "listed") expect(after[grant.name]).toBe(`fixture ${grant.name}`)
+      if (grant.afterApply === "shadowed-by-local") expect(after[grant.name]).toBe("local copy")
+      if (grant.afterApply === "disabled") expect(after[grant.name]).toBeUndefined()
+      // platform_disabled applies to messaging platforms; the CLI context has none.
+      if (grant.afterApply === "disabled-on-platform") expect(after[grant.name]).toBe(`fixture ${grant.name}`)
+    }
+    expect(after["local-only"]).toBe("fixture local-only")
+    // The original fixture profile was never touched.
+    expect(fs.readFileSync(path.join(w.hermes, "config.yaml"), "utf8")).toContain(w.store)
+  }, 60_000)
+})

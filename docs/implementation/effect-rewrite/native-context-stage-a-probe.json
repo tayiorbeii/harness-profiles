@@ -1,0 +1,102 @@
+{
+  "kind": "native-context Stage A probe; installed FileAuthStorageBackend; synthetic fixtures only",
+  "nativePi": "1.4.0",
+  "platform": "darwin",
+  "node": "v24.22.2",
+  "backend": "~/.pi/agent/install/releases/1.4.0/node_modules/@earendil-works/pi-coding-agent/dist/core/auth-storage.js",
+  "results": {
+    "s1_alias_inProcess": {
+      "bEnteredWhileALocked": true,
+      "survivors": [
+        "a",
+        "seed"
+      ],
+      "linksRetained": true,
+      "lostUpdate": true
+    },
+    "s2_canonical_inProcess": {
+      "bInsideAError": "ELOCKED",
+      "survivors": [
+        "a",
+        "b",
+        "seed"
+      ],
+      "lostUpdate": false
+    },
+    "s3_alias_crossProcess": {
+      "a": {
+        "role": "A",
+        "lockTarget": "<tmp>/s3/profA/auth.json",
+        "sawBDoneWhileLocked": true
+      },
+      "b": {
+        "role": "B",
+        "lockTarget": "<tmp>/s3/profB/auth.json",
+        "waitedMs": 1
+      },
+      "survivors": [
+        "a",
+        "seed"
+      ],
+      "lostUpdate": true
+    },
+    "s4_alias_vs_ordinary_crossProcess": {
+      "a": {
+        "role": "A",
+        "lockTarget": "<tmp>/s4/profA/auth.json",
+        "sawBDoneWhileLocked": true
+      },
+      "b": {
+        "role": "B",
+        "lockTarget": "<tmp>/s4/base/auth.json",
+        "waitedMs": 1
+      },
+      "survivors": [
+        "a",
+        "seed"
+      ],
+      "lostUpdate": true
+    },
+    "s5_canonical_crossProcess": {
+      "a": {
+        "role": "A",
+        "lockTarget": "<tmp>/s5/base/auth.json",
+        "sawBDoneWhileLocked": false
+      },
+      "b": {
+        "role": "B",
+        "lockTarget": "<tmp>/s5/base/auth.json",
+        "waitedMs": 2032
+      },
+      "survivors": [
+        "a",
+        "b",
+        "seed"
+      ],
+      "lostUpdate": false
+    },
+    "s6_lockSymlink": {
+      "aWhenBaseUnlocked": "ELOCKED",
+      "aWhileBaseLocked": "ELOCKED",
+      "lockLinkStillPresent": true
+    },
+    "s7_lifecycle": {
+      "afterWrite": {
+        "linkRetained": true,
+        "targetMode": "600",
+        "targetHasWrite": true
+      },
+      "rotation": {
+        "aliasSeesRotated": true,
+        "linkRetained": true
+      },
+      "dangling": {
+        "nativeRecreatedTargetThroughLink": true,
+        "linkRetained": true,
+        "recreatedContent": "{}"
+      },
+      "ownedLinkVerified": true,
+      "cleanupPreservesTarget": true
+    }
+  }
+}

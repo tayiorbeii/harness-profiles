@@ -1,0 +1,32 @@
+{
+  "name": "harness-profiles-local",
+  "version": "0.1.0",
+  "description": "Local canonical skill selection and capability-bounded native launches",
+  "type": "module",
+  "bin": {
+    "hprof": "bin/hprof.js"
+  },
+  "exports": "./src/index.js",
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "docs/manifest.md",
+    "docs/adapters.md"
+  ],
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "test": "node scripts/test.js",
+    "check": "node --check bin/hprof.js && node scripts/test.js",
+    "smoke": "node scripts/package-smoke.js",
+    "native-smoke": "node scripts/native-smoke.js"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "yaml": "2.9.0"
+  },
+  "bundleDependencies": ["yaml"]
+}

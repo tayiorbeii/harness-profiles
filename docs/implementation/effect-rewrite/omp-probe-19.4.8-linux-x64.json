@@ -1,0 +1,326 @@
+{
+  "version": "omp/19.4.8",
+  "platform": "linux-x64",
+  "list_plain": {
+    "name": "skill list (ordinary context)",
+    "exit": 0,
+    "skills": [
+      {
+        "name": "alpha",
+        "source": "native:user",
+        "hide": false,
+        "baseDir": "<tmp>/home/.omp/agent/skills/alpha"
+      },
+      {
+        "name": "beta",
+        "source": "native:user",
+        "hide": false,
+        "baseDir": "<tmp>/home/.omp/agent/skills/beta"
+      },
+      {
+        "name": "delta",
+        "source": "native:project",
+        "hide": false,
+        "baseDir": "<tmp>/proj/.omp/skills/delta"
+      },
+      {
+        "name": "gamma",
+        "source": "agents:user",
+        "hide": false,
+        "baseDir": "<tmp>/home/.agents/skills/gamma"
+      },
+      {
+        "name": "hidden-dmi",
+        "source": "native:user",
+        "hide": true,
+        "baseDir": "<tmp>/home/.omp/agent/skills/hidden-dmi"
+      },
+      {
+        "name": "hidden-hide",
+        "source": "native:user",
+        "hide": true,
+        "baseDir": "<tmp>/home/.omp/agent/skills/hidden-hide"
+      }
+    ],
+    "warnings": [],
+    "stderrTail": []
+  },
+  "list_writes": [
+    "home/.omp/agent/agent.db",
+    "home/.omp/natives",
+    "home/.omp/natives/19.4.8",
+    "home/.omp/natives/19.4.8/embedded-de99c27a9f79551b",
+    "home/.omp/natives/19.4.8/embedded-de99c27a9f79551b/pi_natives.linux-x64.node"
+  ],
+  "list_overlay_granted": {
+    "name": "skill list with PI_CONFIG_FILES overlay + includeSkills",
+    "exit": 0,
+    "skills": [
+      {
+        "name": "alpha",
+        "source": "custom:user",
+        "hide": false,
+        "baseDir": "<tmp>/gen/skills/alpha"
+      },
+      {
+        "name": "dup",
+        "source": "custom:user",
+        "hide": false,
+        "baseDir": "<tmp>/gen/skills/dup"
+      },
+      {
+        "name": "private-one",
+        "source": "custom:user",
+        "hide": false,
+        "baseDir": "<tmp>/gen/skills/private-one"
+      }
+    ],
+    "warnings": [
+      "name collision: \"alpha\" from <tmp>/home/.omp/agent/skills/alpha/SKILL.md is overridden by <tmp>/gen/skills/alpha/SKILL.md; available as \"agent/alpha\""
+    ],
+    "stderrTail": []
+  },
+  "startup": [
+    {
+      "name": "none",
+      "args": [],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [
+        "skill:alpha",
+        "skill:beta",
+        "skill:delta",
+        "skill:gamma",
+        "skill:hidden-dmi",
+        "skill:hidden-hide"
+      ],
+      "skillCount": 6,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    },
+    {
+      "name": "--skills=alpha,beta",
+      "args": [
+        "--skills=alpha,beta"
+      ],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [
+        "skill:alpha",
+        "skill:beta"
+      ],
+      "skillCount": 2,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    },
+    {
+      "name": "--skills=zz-missing",
+      "args": [
+        "--skills=zz-missing"
+      ],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [],
+      "skillCount": 0,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    },
+    {
+      "name": "--no-skills",
+      "args": [
+        "--no-skills"
+      ],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [],
+      "skillCount": 0,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    },
+    {
+      "name": "--no-skills --skills=alpha",
+      "args": [
+        "--no-skills",
+        "--skills=alpha"
+      ],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [],
+      "skillCount": 0,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    },
+    {
+      "name": "--skills=hidden-dmi,hidden-hide",
+      "args": [
+        "--skills=hidden-dmi,hidden-hide"
+      ],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [
+        "skill:hidden-dmi",
+        "skill:hidden-hide"
+      ],
+      "skillCount": 2,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    },
+    {
+      "name": "--config overlay (custom dir) + --skills=dup,private-one,alpha",
+      "args": [
+        "--config",
+        "<tmp>/gen/overlay.yml",
+        "--skills=dup,private-one,alpha"
+      ],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [
+        "skill:alpha",
+        "skill:dup",
+        "skill:private-one"
+      ],
+      "skillCount": 3,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    },
+    {
+      "name": "--config overlay + --skills=ungranted",
+      "args": [
+        "--config",
+        "<tmp>/gen/overlay.yml",
+        "--skills=ungranted"
+      ],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [],
+      "skillCount": 0,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    }
+  ],
+  "startupWrites": [
+    "home/.omp/agent/agent.db",
+    "home/.omp/agent/models.db",
+    "home/.omp/debug",
+    "home/.omp/natives",
+    "home/.omp/natives/19.4.8",
+    "home/.omp/natives/19.4.8/embedded-de99c27a9f79551b",
+    "home/.omp/natives/19.4.8/embedded-de99c27a9f79551b/pi_natives.linux-x64.node",
+    "home/.omp/run",
+    "home/.omp/run/daemon",
+    "home/.omp/run/daemon/launch.claim",
+    "home/.omp/run/daemon/launch.claim.lock",
+    "home/.omp/run/daemon/token"
+  ],
+  "settings": [
+    {
+      "name": "user config ignored=[alpha] include=[beta] custom=[canonical]; no flags",
+      "args": [],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [
+        "skill:beta"
+      ],
+      "skillCount": 1,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    },
+    {
+      "name": "same + --skills=alpha,gamma",
+      "args": [
+        "--skills=alpha,gamma"
+      ],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [
+        "skill:gamma"
+      ],
+      "skillCount": 1,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    },
+    {
+      "name": "same + --config overlay + --skills=alpha,dup,private-one",
+      "args": [
+        "--config",
+        "<tmp>/gen/overlay.yml",
+        "--skills=alpha,dup,private-one"
+      ],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [
+        "skill:dup",
+        "skill:private-one"
+      ],
+      "skillCount": 2,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    },
+    {
+      "name": "same + --config overlay(ignoredSkills: []) + --skills=alpha,dup,private-one",
+      "args": [
+        "--config",
+        "<tmp>/gen/overlay-clear-ignored.yml",
+        "--skills=alpha,dup,private-one"
+      ],
+      "exit": 0,
+      "sawUpdate": true,
+      "skillCommands": [
+        "skill:alpha",
+        "skill:dup",
+        "skill:private-one"
+      ],
+      "skillCount": 3,
+      "skillPrefixedNonSkill": [
+        "file:skill:fake"
+      ],
+      "stderrTail": []
+    }
+  ],
+  "list_with_user_settings_and_overlay": {
+    "name": "skill list: user config + granted overlay",
+    "exit": 0,
+    "skills": [
+      {
+        "name": "dup",
+        "source": "custom:user",
+        "hide": false,
+        "baseDir": "<tmp>/gen/skills/dup"
+      },
+      {
+        "name": "private-one",
+        "source": "custom:user",
+        "hide": false,
+        "baseDir": "<tmp>/gen/skills/private-one"
+      }
+    ],
+    "warnings": [],
+    "stderrTail": []
+  },
+  "dbFilesInHome": [
+    "home/.omp/agent/agent.db",
+    "home/.omp/agent/models.db"
+  ]
+}

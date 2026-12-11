@@ -1,0 +1,113 @@
+{
+  "commit": "3f10f4d6e8f97673aa693ff92375d775f6fc7b85",
+  "dirty": false,
+  "implementationTrees": {
+    "src": "48e963979cfd360860d91cf37f844ac5b7294a3b",
+    "scripts": "a09d6d06eadb3b74bceb39072c36f4478f2d8409",
+    "test": "8f3dc1f913ce2d9e56b778c44c03e9092444324c"
+  },
+  "target": "bun-linux-arm64-musl",
+  "binarySha256": "c59eaebea8606e760561feac92ea915e65116c8521062c8ffd0fe0e19fb64f65",
+  "smokeScriptSha256": "340d9f9830e424c858cdb838770bebb8a89fa76ece6aa3509ef2c67cf8d34bad",
+  "execution": "Alpine 3.22 linux/arm64 container, image sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce; --network none --pull never; read-only work mount",
+  "runtimeLibs": {
+    "libgcc-14.2.0-r6.apk": "ba1835eec3ad8a120efd3d5020e561d53553a0513763a08f509e3ce6d4baa9ca",
+    "libstdc++-14.2.0-r6.apk": "0d2f054057a4f932e985a129eccb79908b40964185139a0a609aed3032aba064"
+  },
+  "driver": {
+    "runtime": "official Bun 1.4.5 linux-aarch64-musl; also exposed as node for fake native fixtures",
+    "releaseArchiveSha256": "d655765d3a0c0fdf707e27c7aa1a4f2c84f1bbc1f759db7e6e3d3c5be414396c",
+    "releaseChecksumVerified": true
+  },
+  "smoke": {
+    "kind": "hprof-artifact-smoke",
+    "platform": "linux",
+    "arch": "arm64",
+    "os": "6.8.0-100-generic",
+    "runner": "bun 1.4.5",
+    "binarySha256": "c59eaebea8606e760561feac92ea915e65116c8521062c8ffd0fe0e19fb64f65",
+    "relocatedAs": "renamed-tool",
+    "passed": true,
+    "checks": [
+      {
+        "name": "version and help run without the source tree; startup autoload disabled",
+        "ok": true,
+        "detail": "hprof v0.2.0"
+      },
+      {
+        "name": "self-invocation names the relocated binary with no script argument",
+        "ok": true
+      },
+      {
+        "name": "plan resolves complete YAML frontmatter and selected MCP only; creates nothing",
+        "ok": true
+      },
+      {
+        "name": "typed value-safe errors: malformed YAML and secret-bearing MCP",
+        "ok": true
+      },
+      {
+        "name": "run: literal argv, cwd, explicit inherited env only, stdin/stdout passthrough, native status",
+        "ok": true
+      },
+      {
+        "name": "signal (trap): SIGTERM forwarded once; native outcome mirrored; lock held during run, released after",
+        "ok": true,
+        "detail": {
+          "code": 143,
+          "signal": null,
+          "lockHeld": true,
+          "lockAfter": false
+        }
+      },
+      {
+        "name": "signal (die): SIGTERM forwarded once; native outcome mirrored; lock held during run, released after",
+        "ok": true,
+        "detail": {
+          "code": null,
+          "signal": "SIGTERM",
+          "lockHeld": true,
+          "lockAfter": false
+        }
+      },
+      {
+        "name": "owned view lifecycle: remove preserves sources; recover takes over a dead writer lock only",
+        "ok": true
+      },
+      {
+        "name": "forged native ownership cannot delete private identity or unrelated state",
+        "ok": true
+      },
+      {
+        "name": "ordinary native settings are never touched",
+        "ok": true
+      },
+      {
+        "name": "v2 shared Pi from a synthetic base: sdk-host refused (PI_PACKAGE_UNBOUND, no Pi package in the artifact env) before any write; isolated plans; base untouched",
+        "ok": true,
+        "detail": {
+          "route": "sdk-host",
+          "readiness": "PI_PACKAGE_UNBOUND"
+        }
+      },
+      {
+        "name": "--bindings: a portable manifest resolves through a host's bindings file with visible origins; wrong host refused before writes",
+        "ok": true
+      },
+      {
+        "name": "drafts and report are read-only",
+        "ok": true
+      },
+      {
+        "name": "render hermes on a fixture profile: desired fragment and diff, nothing written, secrets not read",
+        "ok": true
+      }
+    ]
+  },
+  "inputSha256": {
+    "package.json": "c7f045ef316de830e87b6cb971bf4cd8a5fcc820bb10a14f9bd40c301433d67a",
+    "bun.lock": "38de4ddceb1ecbe4b4b284f5594d9f83bed00ee0577a5ab3c5c83e4778029258",
+    "tsconfig.json": "eed076afd8d4635e5c90c943ab4602a4125954698dc56780872cb0dc885436db"
+  },
+  "qualificationScope": "Executed from this exact implementation before documentation-only finalization of the single initial commit. Recorded build commit is measurement provenance, not an additional published ancestor."
+}

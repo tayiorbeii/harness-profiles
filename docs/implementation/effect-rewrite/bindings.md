@@ -1,0 +1,27 @@
+# Phase 11 — portable grants through machine-local bindings (E22, E13, E16, E23; A4, A9, A10)
+
+## Contract
+
+- The grant manifest stays the single logical authority: sources by logical id, skill bindings, base/profiles/add/exclude, MCP and native policy. A **local bindings file** (`src/domain/bindings.ts`, strict schema) holds only machine-local values: `stateRoot`, `sources.<id>.{root,draftRoot}`, `profiles.<id>.cwd`, `targets.<agent>.{executable,prefixArgs}`, and native base dirs/package paths (`native.{pi.{baseAgentDir,package},claude.configDir,codex.codexHome}`, manifest level and per profile), plus `version: 1` and a `host` label. Any other key (grants, base/add/exclude, MCP, versions, observed state, native identity/route) is `BINDINGS_INVALID`.
+- **Selection** (`src/cli/bindings.ts`): global `--bindings <file>` (Effect `GlobalFlag.Setting`, accepted anywhere before `--`), else `HPROF_BINDINGS`, else none. Relative paths resolve against the invocation cwd. **Host identity**: `HPROF_HOST`, else `os.hostname()`; the file's `host` must equal it (`BINDINGS_WRONG_HOST`). Both are read only at the CLI edge and bridged into each subcommand once (`withSelectedBindings` in `src/cli/app.ts` → domain `SelectedBindings` reference). Library callers provide `SelectedBindings` explicitly; its default is none.
+- **Resolution at the load edge** (`loadManifest`): portable manifest JSON + bindings → manifest JSON *before* schema decoding, so every existing path, containment, draft, overlap and identity check runs on the resolved values unchanged. A slot may come from exactly one place (`BINDINGS_AMBIGUOUS`), every binding must attach to a declared source/profile/target (`BINDINGS_UNKNOWN_ID`), required slots must end up with a value (`BINDINGS_MISSING`). Unreadable/non-JSON files: `BINDINGS_UNREADABLE`/`BINDINGS_NOT_JSON` (contents never logged). All of these happen before any write or native start, for every command.
+- **Visible origin**: `Manifest.origins` maps each machine-local JSON pointer to `manifest` or `bindings:<abs file>#<host>`. Plans carry `pathOrigins` **only when a bindings file was used**, so plans and ids of fully machine-local v1/v2 manifests are unchanged (v1 parity tests still pass).
+- **Descriptors/instructions** re-invoke with an explicit `--bindings <abs file>` (a harness will not have `HPROF_BINDINGS`), and instructions state that the commands depend on that machine-local file and host. MCP's `render` gets bindings through the same bridge (no command change); naming the origin in its output was proposed to the MCP worker.
+- **Split migration** (`src/adoption/migrate.ts`, `hprof migrate <manifest> --split-bindings <host> [--write <portable> --write-bindings <bindings> --expect <previewId>]`): read-only preview listing every moved pointer; the preview is checked by resolving the split back and comparing with the original manifest; writing creates two NEW 0600 files (exclusive create, refuses existing outputs and the original path; if the second write fails, only the just-created bindings file is removed). Already-portable input is refused (`BINDINGS_ALREADY_PORTABLE`).
+- No HOME rewrite, path guessing, sync, copying or native configuration writes.
+
+## Evidence (`test/effect/bindings/bindings.test.ts`)
+
+- One portable manifest against two fixture layouts labelled `mac` and `linux` (separate temp trees): identical selection, different canonical cwd/stateRoot/skill paths/prefixArgs, full `pathOrigins`, different plan ids, nothing created.
+- Precedence: env selection; flag (relative) beats env; no bindings → today's `MANIFEST_INVALID` for the missing `stateRoot`.
+- Refusals through `plan`, `apply` and `run` (flag before `--`): wrong host, unknown id, missing slot, grant/selection/MCP keys, non-JSON (secret not echoed), unreadable; and a manifest value + binding for the same slot (ambiguous). No state root is created in any case.
+- Existing checks on resolved values: relative bound `stateRoot` (absolute-path rule), a bound source root equal to another source's draft root (`SOURCE_LAYOUT`), a bound `stateRoot` inside a source (`PLAN_STATE_OVERLAP`).
+- Machine-local manifests: no `pathOrigins`, same plan id regardless of `HPROF_HOST`; the bound plan equals the machine-local plan except provenance fields.
+- `apply`/`run` use the bound host (receipt under the bound state root; native cwd); a `harness` descriptor contains `--bindings <abs file>` and executes without `HPROF_BINDINGS`; `instructions` names the file and host and is deterministic.
+- Split: preview → stale-id refusal (nothing written) → two new 0600 files → original untouched → overwrite refused (no stray file) → the split pair plans identically to the original (except provenance) → splitting an already-portable manifest refused.
+- Pure: v2 native base dir/package/codexHome bind at manifest and profile level and split back exactly; non-local keys and invalid host labels refused.
+- Mutation controls (manual, restored): removing the ambiguity guard, the host guard, the descriptor's explicit `--bindings`, or the bindings-only condition on `pathOrigins` each makes a test fail.
+
+## Coverage boundary
+
+The `mac`/`linux` layouts are host labels and directory trees on this macOS machine; they are deterministic binding tests, not executions on Linux. Real cross-OS use (different path conventions, Windows drive paths) is not executed here; Windows paths are validated only by the existing absolute-path rule.

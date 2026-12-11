@@ -1,0 +1,119 @@
+{
+  "kind": "real public-SDK host (pi-sdk-host.mjs) running Pi InteractiveMode/runRpcMode/runPrintMode; synthetic dirs; PI_OFFLINE=1; no prompt sent",
+  "privacyNormalization": "Disposable session identifiers are placeholders; observed results are unchanged.",
+  "nativePi": "1.4.0",
+  "platform": "darwin",
+  "node": "v24.22.2",
+  "results": {
+    "rpc": {
+      "exit": 0,
+      "model": "fakeprov/fake-private",
+      "sessionFileUnder": "<tmp>/priv/sessions",
+      "availableModels": [
+        "fakeprov/fake-model",
+        "fakeprov/fake-private"
+      ],
+      "commands": [
+        "extension:mcp",
+        "skill:skill:selected-skill"
+      ],
+      "markers": [
+        "ext-profile-probe"
+      ],
+      "systemPromptMarkers": [
+        "PROJ_AGENTS_MARKER"
+      ],
+      "systemPromptCaptured": true,
+      "stderrTail": []
+    },
+    "print": {
+      "exit": 0,
+      "stdoutHead": "",
+      "markers": [
+        "ext-profile-probe"
+      ],
+      "systemPromptMarkers": [
+        "PROJ_AGENTS_MARKER"
+      ],
+      "systemPromptCaptured": true,
+      "stderrTail": []
+    },
+    "json": {
+      "exit": 0,
+      "stdoutHead": "{\"type\":\"session\",\"version\":3,\"id\":\"<disposable-session-id>\",\"timestamp\":\"2026-12-02T19:11:13.380Z\",\"cwd\":\"<tmp>/proj\"}\n",
+      "markers": [
+        "ext-profile-probe"
+      ],
+      "systemPromptMarkers": [
+        "PROJ_AGENTS_MARKER"
+      ],
+      "systemPromptCaptured": true,
+      "stderrTail": []
+    },
+    "tui": {
+      "quitSent": true,
+      "exitStatus": 0,
+      "timedOut": false,
+      "screenShowsPrivateModel": true,
+      "screenShowsBaseDefaultModel": false,
+      "markers": [
+        "ext-profile-probe"
+      ],
+      "systemPromptMarkers": [
+        "PROJ_AGENTS_MARKER"
+      ],
+      "systemPromptCaptured": true,
+      "screenTail": [
+        "This project is not trusted. Project .pi resources and packages are ignored. Use /trust to save a trust decision, then",
+        "restart pi.",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "<tmp>/proj (main)",
+        "0.0%/128k (auto)                                                                                            fake-private"
+      ]
+    },
+    "baseBytesUnchangedAcrossHostRuns": {
+      "base/settings.json": true,
+      "base/mcp.json": true,
+      "base/auth.json": true,
+      "base/models.json": true,
+      "base/trust.json": true,
+      "base/AGENTS.md": true
+    },
+    "baseFilesCreatedByHostRuns": [
+      "models-store.json"
+    ],
+    "privateAgentDirFiles": [
+      "settings.json"
+    ],
+    "lock_canonical_hostVsOrdinary": {
+      "hostAuthPath": "<tmp>/base/auth.json",
+      "hostExit": 0,
+      "ordinaryWriter": {
+        "role": "A",
+        "lockTarget": "<tmp>/base/auth.json",
+        "sawBDoneWhileLocked": false
+      },
+      "survivors": [
+        "a",
+        "openai",
+        "seed"
+      ],
+      "lostUpdate": false
+    },
+    "lock_aliasTwin_hostVsOrdinary": {
+      "hostAuthPath": "<tmp>/alias/auth.json",
+      "hostExit": 0,
+      "ordinaryWriter": {
+        "role": "A",
+        "lockTarget": "<tmp>/base/auth.json",
+        "sawBDoneWhileLocked": true
+      },
+      "survivors": [
+        "a",
+        "seed"
+      ],
+      "lostUpdate": true
+    }
+  }
+}

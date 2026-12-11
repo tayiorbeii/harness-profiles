@@ -1,0 +1,387 @@
+{
+  "kind": "Stage A native probe receipts; synthetic HOME/agent/project; localhost fixtures; PI_OFFLINE=1; no model request; no real credentials",
+  "piVersion": "1.4.0",
+  "platform": "darwin",
+  "node": "v24.22.2",
+  "generatedBy": [
+    "probes/mcp/pi-mcp-probe.mjs",
+    "probes/mcp/pi-mcp-ext-probe.mjs",
+    "probes/mcp/mcp-auth-lock-probe.mjs"
+  ],
+  "fixtureMatrix": {
+    "baseMcpJson": [
+      "baseleak(stdio)",
+      "alpha(stdio, collides with selected name)",
+      "unsel-http(http)"
+    ],
+    "baseMcpAuthJson": [
+      "sel-http token synthetic-base-sel",
+      "unsel-http token synthetic-base-unsel"
+    ],
+    "projectMcpJson": [
+      "projectleak(stdio)",
+      "alpha(collision)",
+      "sel-http {enabled:false} override"
+    ],
+    "selected": [
+      "alpha(stdio, direct, secret_op hidden)",
+      "sel-http(http, direct)"
+    ]
+  },
+  "generatedExtensionRoute": [
+    {
+      "mode": "shared",
+      "trust": "--no-approve",
+      "agentDir": "base",
+      "commands": [
+        "mcp@profile-private/hprof-mcp.mjs",
+        "hprof-tools@inspector-ext.mjs"
+      ],
+      "notifications": [
+        "alpha: connected, 2 tools (direct)\nsel-http: connected, 1 tools (direct)",
+        "TOOLS {\"active\":[\"mcp__sel_http__echo\",\"mcp__alpha__echo\"],\"all\":[\"mcp__sel_http__echo\",\"mcp__alpha__echo\",\"mcp__alpha__secret_op\"]}"
+      ],
+      "stdioSpawned": [
+        "alpha"
+      ],
+      "httpContacted": {
+        "sel-http": [
+          "POST auth=Bearer synthetic-base-sel",
+          "POST auth=Bearer synthetic-base-sel",
+          "GET auth=Bearer synthetic-base-sel",
+          "POST auth=Bearer synthetic-base-sel"
+        ],
+        "unsel-http": []
+      },
+      "baseMcpFilesUnchanged": true,
+      "stderrTail": ""
+    },
+    {
+      "mode": "shared",
+      "trust": "--approve",
+      "agentDir": "base",
+      "commands": [
+        "mcp@profile-private/hprof-mcp.mjs",
+        "hprof-tools@inspector-ext.mjs"
+      ],
+      "notifications": [
+        "alpha: connected, 2 tools (direct)\nsel-http: connected, 1 tools (direct)",
+        "TOOLS {\"active\":[\"mcp__sel_http__echo\",\"mcp__alpha__echo\"],\"all\":[\"mcp__sel_http__echo\",\"mcp__alpha__echo\",\"mcp__alpha__secret_op\"]}"
+      ],
+      "stdioSpawned": [
+        "alpha"
+      ],
+      "httpContacted": {
+        "sel-http": [
+          "POST auth=Bearer synthetic-base-sel",
+          "POST auth=Bearer synthetic-base-sel",
+          "GET auth=Bearer synthetic-base-sel",
+          "POST auth=Bearer synthetic-base-sel"
+        ],
+        "unsel-http": []
+      },
+      "baseMcpFilesUnchanged": true,
+      "stderrTail": ""
+    },
+    {
+      "mode": "isolated",
+      "trust": "--no-approve",
+      "agentDir": "profile-private",
+      "commands": [
+        "mcp@profile-private/hprof-mcp.mjs",
+        "hprof-tools@inspector-ext.mjs"
+      ],
+      "notifications": [
+        "alpha: connected, 2 tools (direct)\nsel-http: connected, 1 tools (direct)",
+        "TOOLS {\"active\":[\"mcp__sel_http__echo\",\"mcp__alpha__echo\"],\"all\":[\"mcp__sel_http__echo\",\"mcp__alpha__echo\",\"mcp__alpha__secret_op\"]}"
+      ],
+      "stdioSpawned": [
+        "alpha"
+      ],
+      "httpContacted": {
+        "sel-http": [
+          "POST auth=Bearer synthetic-private-sel",
+          "POST auth=Bearer synthetic-private-sel",
+          "GET auth=Bearer synthetic-private-sel",
+          "POST auth=Bearer synthetic-private-sel"
+        ],
+        "unsel-http": []
+      },
+      "baseMcpFilesUnchanged": true,
+      "stderrTail": ""
+    },
+    {
+      "mode": "empty",
+      "trust": "--no-approve",
+      "agentDir": "base",
+      "commands": [
+        "mcp@profile-private/hprof-mcp.mjs",
+        "hprof-tools@inspector-ext.mjs"
+      ],
+      "notifications": [
+        "No MCP servers configured. Add them to <tmp>/base-agent/mcp.json or .pi/mcp.json.",
+        "TOOLS {\"active\":[],\"all\":[]}"
+      ],
+      "stdioSpawned": [],
+      "httpContacted": {
+        "sel-http": [],
+        "unsel-http": []
+      },
+      "baseMcpFilesUnchanged": true,
+      "stderrTail": ""
+    }
+  ],
+  "builtinRoute": [
+    {
+      "scenario": "selected",
+      "args": [
+        "--no-session",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-extensions",
+        "-e",
+        "builtin:mcp",
+        "--no-approve",
+        "-e",
+        "<tmp>/inspector-ext.mjs",
+        "-e",
+        "builtin:codemode"
+      ],
+      "commands": [
+        "hprof-tools@<tmp>/inspector-ext.mjs",
+        "mcp@builtin:mcp"
+      ],
+      "notifications": [
+        "alpha: connected, 2 tools (direct)\nbeta-srv: connected, 1 tools (codemode)\ndisabled: disabled (codemode)",
+        "TOOLS {\"active\":[\"codemode\",\"mcp__alpha__echo\"],\"all\":[\"mcp__alpha__echo\",\"mcp__alpha__secret_op\",\"mcp__beta_srv__echo\",\"codemode\"]}"
+      ],
+      "spawned": [
+        "alpha",
+        "beta-srv"
+      ],
+      "stderrTail": ""
+    },
+    {
+      "scenario": "empty",
+      "args": [
+        "--no-session",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-extensions",
+        "-e",
+        "builtin:mcp",
+        "--no-approve",
+        "-e",
+        "<tmp>/inspector-ext.mjs"
+      ],
+      "commands": [
+        "hprof-tools@<tmp>/inspector-ext.mjs",
+        "mcp@builtin:mcp"
+      ],
+      "notifications": [
+        "No MCP servers configured. Add them to <tmp>/agent/mcp.json or .pi/mcp.json.",
+        "TOOLS {\"active\":[],\"all\":[]}"
+      ],
+      "spawned": [],
+      "stderrTail": ""
+    },
+    {
+      "scenario": "no-mcp",
+      "args": [
+        "--no-session",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-extensions",
+        "-e",
+        "builtin:mcp",
+        "--no-mcp",
+        "--no-approve",
+        "-e",
+        "<tmp>/inspector-ext.mjs"
+      ],
+      "commands": [
+        "hprof-tools@<tmp>/inspector-ext.mjs"
+      ],
+      "notifications": [
+        "TOOLS {\"active\":[],\"all\":[]}"
+      ],
+      "spawned": [],
+      "stderrTail": ""
+    },
+    {
+      "scenario": "default-extensions",
+      "args": [
+        "--no-session",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-approve",
+        "-e",
+        "<tmp>/inspector-ext.mjs"
+      ],
+      "commands": [
+        "hprof-tools@<tmp>/inspector-ext.mjs",
+        "llama@builtin:llama.cpp",
+        "mcp@builtin:mcp"
+      ],
+      "notifications": [
+        "alpha: connected, 2 tools (direct)\nbeta-srv: connected, 1 tools (codemode)\ndisabled: disabled (codemode)",
+        "TOOLS {\"active\":[\"codemode\",\"mcp__alpha__echo\"],\"all\":[\"codemode\",\"tool_search\",\"mcp__alpha__echo\",\"mcp__alpha__secret_op\",\"mcp__beta_srv__echo\"]}"
+      ],
+      "spawned": [
+        "alpha",
+        "beta-srv"
+      ],
+      "stderrTail": ""
+    },
+    {
+      "scenario": "trusted-project",
+      "args": [
+        "--no-session",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-extensions",
+        "-e",
+        "builtin:mcp",
+        "--approve",
+        "-e",
+        "<tmp>/inspector-ext.mjs"
+      ],
+      "commands": [
+        "hprof-tools@<tmp>/inspector-ext.mjs",
+        "mcp@builtin:mcp"
+      ],
+      "notifications": [
+        "MCP tools are only reachable from the codemode or tool_search tool, but neither is active; they cannot be called.",
+        "alpha: disabled (direct)\nbeta-srv: connected, 1 tools (codemode)\ndisabled: disabled (codemode)\nprojectleak: connected, 1 tools (codemode)",
+        "TOOLS {\"active\":[],\"all\":[\"mcp__beta_srv__echo\",\"mcp__projectleak__echo\"]}"
+      ],
+      "spawned": [
+        "beta-srv",
+        "projectleak"
+      ],
+      "stderrTail": ""
+    },
+    {
+      "scenario": "replacement",
+      "args": [
+        "--no-session",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-extensions",
+        "-e",
+        "builtin:mcp",
+        "-e",
+        "<tmp>/replacement-mcp.mjs",
+        "--no-approve",
+        "-e",
+        "<tmp>/inspector-ext.mjs"
+      ],
+      "commands": [
+        "mcp@<tmp>/replacement-mcp.mjs",
+        "hprof-tools@<tmp>/inspector-ext.mjs"
+      ],
+      "notifications": [
+        "replacement /mcp",
+        "TOOLS {\"active\":[],\"all\":[]}"
+      ],
+      "spawned": [],
+      "stderrTail": "Warning: Extension package \"builtin:mcp\": Extension <tmp>/replacement-mcp.mjs registers command `/mcp`, so built-in extension `mcp` was not loaded. To use `mcp`, run `pi config` and make sure it is enabled under Built-in extensions, then disable or remove the existing extension. We recommend only having one or the other loaded at a time.\n"
+    },
+    {
+      "scenario": "extension-registers",
+      "args": [
+        "--no-session",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-extensions",
+        "-e",
+        "builtin:mcp",
+        "-e",
+        "<tmp>/registering-ext.mjs",
+        "--no-approve",
+        "-e",
+        "<tmp>/inspector-ext.mjs"
+      ],
+      "commands": [
+        "hprof-tools@<tmp>/inspector-ext.mjs",
+        "mcp@builtin:mcp"
+      ],
+      "notifications": [
+        "MCP tools are only reachable from the codemode or tool_search tool, but neither is active; they cannot be called.",
+        "alpha: connected, 2 tools (direct)\nbeta-srv: connected, 1 tools (codemode)\ndisabled: disabled (codemode)\nextreg: connected, 1 tools (codemode)",
+        "TOOLS {\"active\":[\"mcp__alpha__echo\"],\"all\":[\"mcp__beta_srv__echo\",\"mcp__alpha__echo\",\"mcp__alpha__secret_op\",\"mcp__extreg__echo\"]}"
+      ],
+      "spawned": [
+        "alpha",
+        "beta-srv",
+        "extreg"
+      ],
+      "stderrTail": ""
+    }
+  ],
+  "mcpAuthLocks": {
+    "piVersion": "1.4.0",
+    "keying": {
+      "keys": [
+        "mcp__my_srv|http://127.0.0.1:9/mcp"
+      ],
+      "sharedAcrossDashUnderscore": true,
+      "differentNameSeparate": true
+    },
+    "canonicalRefresh": {
+      "order": [
+        "A-enter",
+        "A-exit",
+        "B-enter"
+      ],
+      "bEnteredWhileAHeld": false
+    },
+    "aliasRefresh": {
+      "order": [
+        "A-enter",
+        "B-enter",
+        "A-exit"
+      ],
+      "bEnteredWhileAHeld": true
+    },
+    "canonicalStorage": {
+      "bBlocked": "ELOCKED",
+      "finalKeys": [
+        "mcp__writer_a|http://127.0.0.1:9/mcp"
+      ],
+      "writerBSurvived": false
+    },
+    "aliasStorage": {
+      "bBlocked": null,
+      "finalKeys": [
+        "mcp__writer_a|http://127.0.0.1:9/mcp"
+      ],
+      "writerBSurvived": false
+    },
+    "lockArtifacts": {
+      "base": [
+        "mcp-auth.json"
+      ],
+      "profileA": [
+        "mcp-auth.json"
+      ],
+      "profileB": [
+        "mcp-auth.json"
+      ]
+    }
+  }
+}

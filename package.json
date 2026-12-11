@@ -1,0 +1,43 @@
+{
+  "name": "harness-profiles",
+  "version": "0.2.0",
+  "description": "Curated native harness profiles: an Effect CLI on Bun for canonical skill and MCP selection with shared native identity",
+  "type": "module",
+  "bin": {
+    "hprof": "src/main.ts"
+  },
+  "exports": "./src/index.ts",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tayiorbeii/harness-profiles.git"
+  },
+  "homepage": "https://github.com/tayiorbeii/harness-profiles#readme",
+  "bugs": {
+    "url": "https://github.com/tayiorbeii/harness-profiles/issues"
+  },
+  "engines": {
+    "bun": ">=1.3.0"
+  },
+  "scripts": {
+    "test": "bun test --timeout 30000 test/effect",
+    "test:effect": "bun test --timeout 30000 test/effect",
+    "typecheck": "tsc --noEmit",
+    "build": "bun scripts/build.ts",
+    "package": "bun scripts/package.ts",
+    "qualify": "bun scripts/qualify.ts",
+    "check:runtime": "bun scripts/check-runtime.ts",
+    "check:baseline": "bun scripts/check-baseline-map.ts",
+    "check:native-args": "bun scripts/check-native-args.ts"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-node-shared": "4.2.0",
+    "effect": "4.2.0",
+    "yaml": "2.9.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,716 @@
+{
+  "kind": "Phase 7 MCP conformance research receipts (no product code); disposable HOME/CLAUDE_CONFIG_DIR/CODEX_HOME; synthetic config; marker stdio fixtures; fake keys and model endpoints on closed localhost ports; no sign-in, no keychain credential, no real model request",
+  "platform": "darwin",
+  "generatedBy": [
+    "probes/mcp/claude-mcp-probe.mjs",
+    "probes/mcp/codex-mcp-probe.mjs"
+  ],
+  "claude": [
+    {
+      "claude": "2.1.74 (Claude Code)",
+      "binary": "~/.bun/bin/claude",
+      "scenarios": {
+        "baseline (no MCP flags)": {
+          "initMcpServers": [
+            [
+              "localleak",
+              "connected"
+            ],
+            [
+              "userleak",
+              "connected"
+            ],
+            [
+              "projectleak",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__localleak__echo",
+            "mcp__userleak__echo",
+            "mcp__projectleak__echo"
+          ],
+          "spawned": [
+            "localleak",
+            "projectleak",
+            "userleak"
+          ],
+          "stderrTail": ""
+        },
+        "--plugin-dir only (control: plugin MCP loads)": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [
+            "localleak",
+            "pluginleak",
+            "projectleak",
+            "userleak"
+          ],
+          "stderrTail": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n"
+        },
+        "variadic --mcp-config <file> then prompt": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": "Error: Invalid MCP configuration:\nMCP config file not found: <tmp>/project/probe\n"
+        },
+        "--mcp-config=<file>": {
+          "initMcpServers": [
+            [
+              "userleak",
+              "connected"
+            ],
+            [
+              "localleak",
+              "connected"
+            ],
+            [
+              "projectleak",
+              "connected"
+            ],
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__userleak__echo",
+            "mcp__localleak__echo",
+            "mcp__projectleak__echo",
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "localleak",
+            "projectleak",
+            "selected",
+            "userleak"
+          ],
+          "stderrTail": ""
+        },
+        "--mcp-config=<file> --strict-mcp-config": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "strict + --plugin-dir": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n"
+        },
+        "strict + empty config": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": ""
+        },
+        "--strict-mcp-config alone": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": ""
+        },
+        "--bare + --mcp-config=<file>": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": "error: unknown option '--bare'\n"
+        },
+        "--bare + strict + --plugin-dir": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": "error: unknown option '--bare'\n"
+        },
+        "--setting-sources '' + --mcp-config=<file>": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "inline JSON strict": {
+          "initMcpServers": [
+            [
+              "inline",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__inline__echo"
+          ],
+          "spawned": [
+            "inline"
+          ],
+          "stderrTail": ""
+        }
+      }
+    },
+    {
+      "claude": "2.1.178 (Claude Code)",
+      "binary": "~/.nvm/versions/node/v20.10.0/bin/claude",
+      "scenarios": {
+        "baseline (no MCP flags)": {
+          "initMcpServers": [
+            [
+              "userleak",
+              "connected"
+            ],
+            [
+              "projectleak",
+              "connected"
+            ],
+            [
+              "localleak",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__localleak__echo",
+            "mcp__projectleak__echo",
+            "mcp__userleak__echo"
+          ],
+          "spawned": [
+            "localleak",
+            "projectleak",
+            "userleak"
+          ],
+          "stderrTail": ""
+        },
+        "--plugin-dir only (control: plugin MCP loads)": {
+          "initMcpServers": [
+            [
+              "plugin:hprof-probe-plugin:pluginleak",
+              "connected"
+            ],
+            [
+              "userleak",
+              "connected"
+            ],
+            [
+              "projectleak",
+              "connected"
+            ],
+            [
+              "localleak",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__localleak__echo",
+            "mcp__plugin_hprof-probe-plugin_pluginleak__echo",
+            "mcp__projectleak__echo",
+            "mcp__userleak__echo"
+          ],
+          "spawned": [
+            "localleak",
+            "pluginleak",
+            "projectleak",
+            "userleak"
+          ],
+          "stderrTail": ""
+        },
+        "variadic --mcp-config <file> then prompt": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": "Error: Invalid MCP configuration:\nMCP config file not found: <tmp>/project/probe\n"
+        },
+        "--mcp-config=<file>": {
+          "initMcpServers": [
+            [
+              "userleak",
+              "connected"
+            ],
+            [
+              "projectleak",
+              "connected"
+            ],
+            [
+              "localleak",
+              "connected"
+            ],
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__localleak__echo",
+            "mcp__projectleak__echo",
+            "mcp__selected__echo",
+            "mcp__userleak__echo"
+          ],
+          "spawned": [
+            "localleak",
+            "projectleak",
+            "selected",
+            "userleak"
+          ],
+          "stderrTail": ""
+        },
+        "--mcp-config=<file> --strict-mcp-config": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "strict + --plugin-dir": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "strict + empty config": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": ""
+        },
+        "--strict-mcp-config alone": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": ""
+        },
+        "--bare + --mcp-config=<file>": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "--bare + strict + --plugin-dir": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "--setting-sources '' + --mcp-config=<file>": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "inline JSON strict": {
+          "initMcpServers": [
+            [
+              "inline",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__inline__echo"
+          ],
+          "spawned": [
+            "inline"
+          ],
+          "stderrTail": ""
+        }
+      }
+    },
+    {
+      "claude": "2.1.333 (Claude Code)",
+      "binary": "~/.local/bin/claude (PATH-first)",
+      "scenarios": {
+        "baseline (no MCP flags)": {
+          "initMcpServers": [
+            [
+              "userleak",
+              "connected"
+            ],
+            [
+              "projectleak",
+              "connected"
+            ],
+            [
+              "localleak",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__localleak__echo",
+            "mcp__projectleak__echo",
+            "mcp__userleak__echo"
+          ],
+          "spawned": [
+            "localleak",
+            "projectleak",
+            "userleak"
+          ],
+          "stderrTail": ""
+        },
+        "--plugin-dir only (control: plugin MCP loads)": {
+          "initMcpServers": [
+            [
+              "plugin:hprof-probe-plugin:pluginleak",
+              "connected"
+            ],
+            [
+              "userleak",
+              "connected"
+            ],
+            [
+              "projectleak",
+              "connected"
+            ],
+            [
+              "localleak",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__localleak__echo",
+            "mcp__plugin_hprof-probe-plugin_pluginleak__echo",
+            "mcp__projectleak__echo",
+            "mcp__userleak__echo"
+          ],
+          "spawned": [
+            "localleak",
+            "pluginleak",
+            "projectleak",
+            "userleak"
+          ],
+          "stderrTail": ""
+        },
+        "variadic --mcp-config <file> then prompt": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": "Error: Invalid MCP configuration:\nMCP config file not found: <tmp>/project/probe\n"
+        },
+        "--mcp-config=<file>": {
+          "initMcpServers": [
+            [
+              "userleak",
+              "connected"
+            ],
+            [
+              "projectleak",
+              "connected"
+            ],
+            [
+              "localleak",
+              "connected"
+            ],
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__localleak__echo",
+            "mcp__projectleak__echo",
+            "mcp__selected__echo",
+            "mcp__userleak__echo"
+          ],
+          "spawned": [
+            "localleak",
+            "projectleak",
+            "selected",
+            "userleak"
+          ],
+          "stderrTail": ""
+        },
+        "--mcp-config=<file> --strict-mcp-config": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "strict + --plugin-dir": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "strict + empty config": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": ""
+        },
+        "--strict-mcp-config alone": {
+          "initMcpServers": [],
+          "initMcpTools": [],
+          "spawned": [],
+          "stderrTail": ""
+        },
+        "--bare + --mcp-config=<file>": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "--bare + strict + --plugin-dir": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "--setting-sources '' + --mcp-config=<file>": {
+          "initMcpServers": [
+            [
+              "selected",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__selected__echo"
+          ],
+          "spawned": [
+            "selected"
+          ],
+          "stderrTail": ""
+        },
+        "inline JSON strict": {
+          "initMcpServers": [
+            [
+              "inline",
+              "connected"
+            ]
+          ],
+          "initMcpTools": [
+            "mcp__inline__echo"
+          ],
+          "spawned": [
+            "inline"
+          ],
+          "stderrTail": ""
+        }
+      }
+    }
+  ],
+  "codex": {
+    "codex": "codex-cli 0.171.0",
+    "mcpList": {
+      "plain": [
+        "projectleak",
+        "userleak"
+      ],
+      "withSelected": [
+        "projectleak",
+        "selected",
+        "userleak"
+      ]
+    },
+    "scenarios": {
+      "baseline": {
+        "exit": null,
+        "spawned": [
+          "projectleak",
+          "userleak"
+        ],
+        "eventTypes": [
+          "thread.started",
+          "item.completed",
+          "turn.started",
+          "error"
+        ],
+        "mcpEvents": [],
+        "stderrTail": "Reading additional input from stdin...\n"
+      },
+      "-c mcp_servers.selected": {
+        "exit": null,
+        "spawned": [
+          "projectleak",
+          "selected",
+          "userleak"
+        ],
+        "eventTypes": [
+          "thread.started",
+          "item.completed",
+          "turn.started",
+          "error"
+        ],
+        "mcpEvents": [],
+        "stderrTail": "Reading additional input from stdin...\n"
+      },
+      "-p work (profile v2)": {
+        "exit": null,
+        "spawned": [
+          "profileleak",
+          "projectleak",
+          "userleak"
+        ],
+        "eventTypes": [
+          "thread.started",
+          "item.completed",
+          "turn.started",
+          "error"
+        ],
+        "mcpEvents": [],
+        "stderrTail": "Reading additional input from stdin...\n"
+      },
+      "--ignore-user-config + provider overlay": {
+        "exit": null,
+        "spawned": [],
+        "eventTypes": [
+          "thread.started",
+          "item.completed",
+          "turn.started",
+          "error"
+        ],
+        "mcpEvents": [],
+        "stderrTail": "warning: Untrusted project-local configuration is disabled. Run `codex exec --trust` to allow project configuration and MCP servers for this and future chats in the project, including MCP commands outside the sandbox. Explicitly untrusted projects must have their trust setting updated first.\nReading additional input from stdin...\n"
+      },
+      "--ignore-user-config + provider + selected": {
+        "exit": null,
+        "spawned": [
+          "selected"
+        ],
+        "eventTypes": [
+          "thread.started",
+          "item.completed",
+          "turn.started",
+          "error"
+        ],
+        "mcpEvents": [],
+        "stderrTail": "warning: Untrusted project-local configuration is disabled. Run `codex exec --trust` to allow project configuration and MCP servers for this and future chats in the project, including MCP commands outside the sandbox. Explicitly untrusted projects must have their trust setting updated first.\nReading additional input from stdin...\n"
+      },
+      "-c mcp_servers.userleak.enabled=false + selected": {
+        "exit": null,
+        "spawned": [
+          "projectleak",
+          "selected"
+        ],
+        "eventTypes": [
+          "thread.started",
+          "item.completed",
+          "turn.started",
+          "error"
+        ],
+        "mcpEvents": [],
+        "stderrTail": "Reading additional input from stdin...\n"
+      },
+      "-c mcp_servers={} + selected": {
+        "exit": null,
+        "spawned": [
+          "projectleak",
+          "selected",
+          "userleak"
+        ],
+        "eventTypes": [
+          "thread.started",
+          "item.completed",
+          "turn.started",
+          "error"
+        ],
+        "mcpEvents": [],
+        "stderrTail": "Reading additional input from stdin...\n"
+      },
+      "--ignore-user-config + provider + mcp_servers={}": {
+        "exit": null,
+        "spawned": [],
+        "eventTypes": [
+          "thread.started",
+          "item.completed",
+          "turn.started",
+          "error"
+        ],
+        "mcpEvents": [],
+        "stderrTail": "warning: Untrusted project-local configuration is disabled. Run `codex exec --trust` to allow project configuration and MCP servers for this and future chats in the project, including MCP commands outside the sandbox. Explicitly untrusted projects must have their trust setting updated first.\nReading additional input from stdin...\n"
+      }
+    }
+  }
+}
