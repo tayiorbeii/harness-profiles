@@ -10,6 +10,12 @@ import { renderT3AgyShim } from "../src/integrations/t3/agy.ts"
 
 type Profile = { purpose: string; mcp?: { add?: string[]; exclude?: string[] } }
 type Selected = { path: string }
+/**
+ * Antigravity gives an agent without `tools` only a small read-only default set (no shell, edit or
+ * write). This is the list agy's own migration guide writes for an agent with all tools. Every name
+ * must be in agy's tool registry: one unknown name stops the agent from starting.
+ */
+const AGY_TOOLS = ["read_file", "edit_file", "write_file", "run_command", "manage_task", "search_web"] as const
 const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 const present = (file: string) => {
   try { lstatSync(file); return true } catch (e) {
@@ -62,7 +68,7 @@ function main() {
     const r = Bun.spawnSync([...command, "resolve", manifest, name, "--json"], { stdout: "pipe", stderr: "pipe" })
     if (r.exitCode !== 0) throw new Error(`${name}: hprof resolve failed; run it directly for diagnostics`)
     const skills = (JSON.parse(r.stdout.toString()) as { selected: Selected[] }).selected.map(s => s.path)
-    const metadata = stringify({ name, description: profile.purpose, mainAgent: true, subagent: false, skills })
+    const metadata = stringify({ name, description: profile.purpose, mainAgent: true, subagent: false, tools: [...AGY_TOOLS], skills })
     const body = `---\n${metadata}---\n\n# System Prompt\n\n${profile.purpose}\n\nUse the configured profile skills when relevant. Resolve skill-relative references from each canonical skill directory.\n`
     const content = `${body}\n<!-- hprof-agy v1 sha256:${digest(body)} -->\n`
     const file = join(agentsDir, `${name}.md`)
