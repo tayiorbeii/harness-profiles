@@ -154,6 +154,8 @@ export interface PiCompositionInput {
   readonly preferences: PiProfilePreferences & { readonly quietStartup?: boolean | "header" }
   /** `caller`: selected stdio MCP servers stay in the caller-owned process group (T3 session host only). */
   readonly mcpProcessGroup?: "caller"
+  /** Resolved profile prompt text (domain/prompt.ts), appended to Pi's default prompt. */
+  readonly prompt?: string
 }
 
 /** Inspect the native context (entry kinds and allowlisted keys only) and compose plan data. */
@@ -181,7 +183,8 @@ export const composePi = Effect.fnUntraced(function*(input: PiCompositionInput) 
     target: input.target,
     skills: input.skills,
     mcp: { extensions: mcpExtensions, builtins: mcp.builtins },
-    profilePreferences: input.preferences
+    profilePreferences: input.preferences,
+    ...(input.prompt === undefined ? {} : { prompt: input.prompt })
   })
   const limitations = [...nativeContext.limitations, ...mcp.limitations, ...mcp.oauthServers.map((server) => server.readiness)]
   if (Result.isFailure(contribution)) {
@@ -236,6 +239,8 @@ export interface ClaudeCompositionInput {
   readonly target: { readonly executable: string; readonly prefixArgs: ReadonlyArray<string> }
   readonly preferences: ClaudePreferences
   readonly mcp: ReadonlyArray<SelectedMcpServer>
+  /** Resolved profile prompt text (domain/prompt.ts), appended to Claude Code's default prompt. */
+  readonly prompt?: string
 }
 
 export const composeClaude = Effect.fnUntraced(function*(input: ClaudeCompositionInput) {
@@ -250,7 +255,8 @@ export const composeClaude = Effect.fnUntraced(function*(input: ClaudeCompositio
   const contribution = claudeLaunchContribution(nativeContext, {
     target: input.target,
     profileId: input.profileId,
-    mcp: { args: mcp.args, generated: mcp.generated, envNames: mcp.requiredEnv }
+    mcp: { args: mcp.args, generated: mcp.generated, envNames: mcp.requiredEnv },
+    ...(input.prompt === undefined ? {} : { prompt: input.prompt })
   })
   if (Result.isFailure(contribution)) {
     return { nativeContext, settings: {}, generated: [], launch: { refused: { code: contribution.failure.code, message: contribution.failure.message } }, limitations } satisfies ClaudeComposition
@@ -284,6 +290,8 @@ export interface CodexCompositionInput {
   readonly skills: ReadonlyArray<{ readonly id: string; readonly path: string }>
   readonly preferences: CodexPreferences
   readonly mcp: ReadonlyArray<SelectedMcpServer>
+  /** Resolved profile prompt text (domain/prompt.ts), first in the developer_instructions overlay. */
+  readonly prompt?: string
 }
 
 /** Codex MCP in a private CODEX_HOME: overlays only (no user config to ignore), interactive and exec. */
@@ -302,7 +310,8 @@ export const composeCodex = Effect.fnUntraced(function*(input: CodexCompositionI
   const contribution = codexLaunchContribution(nativeContext, facts, {
     target: input.target,
     skills: input.skills,
-    mcp: { overlays, envNames: requiredEnvNames(input.mcp) }
+    mcp: { overlays, envNames: requiredEnvNames(input.mcp) },
+    ...(input.prompt === undefined ? {} : { prompt: input.prompt })
   })
   if (Result.isFailure(contribution)) {
     return { nativeContext, settings: {}, generated: [], nativeLinks: [], launch: { refused: { code: contribution.failure.code, message: contribution.failure.message } }, limitations } satisfies CodexComposition
@@ -334,10 +343,12 @@ export const composeOmp = Effect.fnUntraced(function*(input: {
   readonly target: { readonly executable: string; readonly prefixArgs: ReadonlyArray<string> }
   readonly grants: ReadonlyArray<OmpGrant>
   readonly mcp: ReadonlyArray<SelectedMcpServer>
+  /** A profile prompt applies to OMP (refused: no verified prompt channel). */
+  readonly promptRequested?: boolean
 }) {
   const versions = yield* NativeVersion
   const version = yield* versions.read(input.target.executable, input.target.prefixArgs)
-  const nativeContext = describeOmpContext({ grants: input.grants, mcpRequested: input.mcp.map((s) => s.name), version })
+  const nativeContext = describeOmpContext({ grants: input.grants, mcpRequested: input.mcp.map((s) => s.name), promptRequested: input.promptRequested === true, version })
   const contribution = ompLaunchContribution(nativeContext, input.target)
   if (Result.isFailure(contribution)) {
     return { nativeContext, settings: {}, generated: [], launch: { refused: { code: contribution.failure.code, message: contribution.failure.message } }, limitations: nativeContext.limitations } satisfies OmpComposition

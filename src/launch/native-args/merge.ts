@@ -5,7 +5,7 @@
  * (Pi `--skill`, Claude `--plugin-dir`, ...) need no rule: forwarding them is
  * the merge. Pi `--no-mcp` is applied through `conditionalArgs`.
  */
-import { tomlString } from "../../native/codex/mcp.ts"
+import { tomlStringLossy } from "../../native/codex/mcp.ts"
 import type { MergeUse } from "./check.ts"
 
 export interface MergedArgs {
@@ -17,14 +17,40 @@ export interface MergedArgs {
 
 const SEPARATOR = "\n\n"
 
+const BASIC_ESCAPES: Readonly<Record<string, string>> = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" }
+
+/** Body of a TOML 1.0 basic string (between the quotes), or undefined when it is not one. */
+const decodeBasicString = (body: string): string | undefined => {
+  let out = ""
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]!
+    if (ch === '"') return undefined
+    if (ch !== "\\") {
+      out += ch
+      continue
+    }
+    const escape = body[++i]
+    if (escape !== undefined && Object.hasOwn(BASIC_ESCAPES, escape)) {
+      out += BASIC_ESCAPES[escape]
+      continue
+    }
+    const width = escape === "u" ? 4 : escape === "U" ? 8 : 0
+    const hex = body.slice(i + 1, i + 1 + width)
+    if (width === 0 || !/^[0-9A-Fa-f]+$/.test(hex) || hex.length !== width) return undefined
+    const code = parseInt(hex, 16)
+    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return undefined
+    out += String.fromCodePoint(code)
+    i += width
+  }
+  return out
+}
+
 /** A TOML value as Codex reads it: a basic or literal string, else the raw text (Codex keeps unparsable values as strings). */
 const tomlText = (raw: string): string => {
   const value = raw.trim()
   if (value.startsWith('"') && value.endsWith('"') && value.length >= 2 && !value.startsWith('"""')) {
-    try {
-      const parsed: unknown = JSON.parse(value)
-      if (typeof parsed === "string") return parsed
-    } catch { /* fall through: literal */ }
+    const decoded = decodeBasicString(value.slice(1, -1))
+    if (decoded !== undefined) return decoded
   }
   if (value.startsWith("'") && value.endsWith("'") && value.length >= 2 && !value.startsWith("'''")) return value.slice(1, -1)
   return value
@@ -44,7 +70,7 @@ const lastValue = (uses: ReadonlyArray<MergeUse>): string => {
   return values[values.length - 1]!
 }
 
-/** Codex `-c developer_instructions=…`: hprof's skill references first, then the caller's text, in one override. */
+/** Codex `-c developer_instructions=…`: hprof's text (profile prompt, skill references) first, then the caller's, in one override. */
 const codexDeveloperInstructions: Rule = (curated, uses) => {
   const at = curated.findIndex((arg, i) => i > 0 && curated[i - 1] === "-c" && DEVELOPER_INSTRUCTIONS.test(arg))
   if (at === -1) return { curated, consumed: [] }
@@ -52,7 +78,8 @@ const codexDeveloperInstructions: Rule = (curated, uses) => {
   const last = lastValue(uses)
   const combined = `${tomlText(curated[at]!.slice(curated[at]!.indexOf("=") + 1))}${SEPARATOR}${tomlText(last.slice(last.indexOf("=") + 1))}`
   const next = [...curated]
-  next[at] = `developer_instructions=${tomlString(combined) ?? JSON.stringify(combined)}`
+  // Never JSON.stringify: its \udXXX escapes for lone surrogates are invalid TOML.
+  next[at] = `developer_instructions=${tomlStringLossy(combined)}`
   return { curated: next, consumed: uses }
 }
 

@@ -82,6 +82,20 @@ describe("Claude Code context", () => {
     expect(JSON.parse(c.success.generated[0]!.content).name).toBe("hprof-dev")
   })
 
+  test("profile prompt: exactly one inline --append-system-prompt after the plugin dir; byte cap refuses typed", async () => {
+    const w = claudeWorld()
+    const d = await describeWorld(w)
+    const prompt = "PROFILE_PROMPT_MARKER\n\tsecond line"
+    const c = claudeLaunchContribution(d, { target, profileId: "dev", prompt })
+    if (Result.isFailure(c)) throw new Error(c.failure.message)
+    expect(c.success.args).toEqual(["--setting-sources", "", "--settings", { generated: "settings.json" }, "--plugin-dir", { generated: "" }, "--append-system-prompt", prompt, "--strict-mcp-config"])
+    expect(c.success.args.filter((a) => a === "--append-system-prompt" || a === "--system-prompt")).toEqual(["--append-system-prompt"])
+    // The cap counts UTF-8 bytes: 40,000 three-byte characters (120,000 bytes) are refused before any launch.
+    const big = claudeLaunchContribution(d, { target, profileId: "dev", prompt: "\u4e2d".repeat(40_000) })
+    expect(Result.isFailure(big) && big.failure.code).toBe("CLAUDE_PROMPT_TOO_LARGE")
+    expect(Result.isFailure(big) && big.failure.message).not.toContain("\u4e2d")
+  })
+
   test("profile-only model context from 2.1.333 on; newer and unreadable versions launch with it and a note", async () => {
     const w = claudeWorld()
     for (const version of ["2.1.333", "2.1.337", "2.1.339"]) expect((await describeWorld(w, {}, {}, {}, version)).modelVisibleSkills).toBe("profile-only")
@@ -218,6 +232,36 @@ describe("Codex context", () => {
     const skillDoc = path.join("/canon/alpha", "SKILL.md")
     expect(JSON.parse(instructions.slice("developer_instructions=".length))).toContain(JSON.stringify(skillDoc))
     expect(args.slice(-2)).toEqual(["-c", "mcp_servers.docs={ command = \"node\" }"])
+  })
+
+  test("profile prompt: one developer_instructions overlay, prompt first then skill references; prompt-only profiles too", async () => {
+    const { facts, d } = await describeWorld(codexWorld())
+    const prompt = 'PROFILE_PROMPT_MARKER "quoted" \\ backslash\n\tindented'
+    const decoded = (args: ReadonlyArray<unknown>) => {
+      const overlays = (args as Array<string>).filter((a) => a.startsWith("developer_instructions="))
+      expect(overlays).toHaveLength(1)
+      return JSON.parse(overlays[0]!.slice("developer_instructions=".length)) as string
+    }
+    const both = codexLaunchContribution(d, facts, { target, skills: [{ id: "alpha", path: "/canon/alpha" }], prompt })
+    if (Result.isFailure(both)) throw new Error(both.failure.message)
+    const text = decoded(both.success.args)
+    expect(text.startsWith(`${prompt}\n\nOperator-selected canonical skill references:`)).toBe(true)
+    // A prompt-only profile still gets the overlay (otherwise the prompt would silently drop).
+    const only = codexLaunchContribution(d, facts, { target, skills: [], prompt })
+    if (Result.isFailure(only)) throw new Error(only.failure.message)
+    expect(decoded(only.success.args)).toBe(prompt)
+    // Neither: no overlay at all (unchanged).
+    const none = codexLaunchContribution(d, facts, { target, skills: [] })
+    expect(Result.isSuccess(none) && (none.success.args as Array<string>).some((a) => a.startsWith("developer_instructions="))).toBe(false)
+  })
+
+  test("profile prompt: the TOML-escaped overlay is capped at 100,000 bytes (escapes count)", async () => {
+    const { facts, d } = await describeWorld(codexWorld())
+    // 50,000 newlines are 50,000 characters but 100,000 escaped bytes.
+    const tooBig = codexLaunchContribution(d, facts, { target, skills: [], prompt: `x${"\n".repeat(50_000)}x` })
+    expect(Result.isFailure(tooBig) && tooBig.failure.code).toBe("CODEX_PROMPT_TOO_LARGE")
+    const fits = codexLaunchContribution(d, facts, { target, skills: [], prompt: "x".repeat(60_000) })
+    expect(Result.isSuccess(fits)).toBe(true)
   })
 
   test("keyring/auto/ephemeral stores and admin requirements block shared identity", async () => {
