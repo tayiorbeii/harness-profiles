@@ -54,7 +54,7 @@ Inventories live in `src/launch/native-args/<agent>.ts`, registered in `inventor
 
 After a harness upgrade, run `bun run check:native-args`. It runs only the installed harness's `--version` and its inventory's help invocations (offline, no session, no model request) and fails on drift: an option or subcommand in the help that the inventory doesn't classify, an inventory option the help no longer lists (unless marked `hidden`), or a version change. Harnesses that aren't installed or have no captured help are reported as skipped, not passed. To update an inventory: classify each added option or subcommand, drop removed ones, bump `version`, refresh the fixtures with `bun run check:native-args -- --write-fixtures`, and run `bun test test/effect/launch/native-args-drift.test.ts`. `HPROF_<AGENT>_BIN` points the check at a binary that isn't on `PATH`.
 
-Native stdio is inherited; protocol stdout belongs to the child; exit status and signals are mirrored. A writer lock spans each launch.
+Native stdio is inherited; protocol stdout belongs to the child; exit status and signals are mirrored. Each launch holds a session lease, so several sessions of one profile can run at once; the view cannot be changed (`apply`, `remove`, `rollback`, `recover`) while any session is running.
 
 ## Exports and meta-harness descriptors (Option A)
 

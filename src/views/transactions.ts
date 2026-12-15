@@ -19,7 +19,7 @@ import { digest, inside, isIdentifier } from "../domain/paths.ts"
 import { PI_HOST_FILE, PI_RUNTIME_SETTINGS_DIRECTORY } from "../native/pi/context-host.ts"
 import { type ViewError, viewError } from "./errors.ts"
 import { ViewHost } from "./host.ts"
-import { withLock, withRecoveryLock } from "./lock.ts"
+import { liveLeases, refuseLiveLeases, withLock, withRecoveryLock } from "./lock.ts"
 import {
   atomicJson,
   emptyReceipt,
@@ -307,8 +307,16 @@ const STALE = "stale plan; regenerate after manifest/source/path changes"
  * Materialize `plan` as the current generation. `replan` recomputes the plan
  * from current inputs; apply refuses unless its id still matches (checked
  * before and under the lock).
+ *
+ * Changing the view while a session runs (a live lease) is refused with
+ * VIEW_LOCKED. `join` (launch only) lets a plan that is already current
+ * succeed unchanged alongside running sessions.
  */
-export const applyView = <E, R>(plan: ViewPlan, replan: Effect.Effect<{ readonly id: string }, E, R>) =>
+export const applyView = <E, R>(
+  plan: ViewPlan,
+  replan: Effect.Effect<{ readonly id: string }, E, R>,
+  options: { readonly join?: boolean } = {}
+) =>
   toViewError(Effect.gen(function*() {
     if (!plan.capability.launch || plan.mode === "describe") {
       return yield* viewError("VIEW_NOT_APPLICABLE", "descriptor cannot be applied/launched")
@@ -328,8 +336,11 @@ export const applyView = <E, R>(plan: ViewPlan, replan: Effect.Effect<{ readonly
       yield* fresh
       const f = files(root)
       const receipt = yield* state(plan)
+      // Joining running sessions is read-only: only an already-current plan may, and nothing is migrated under them.
+      const joining = options.join === true && receipt.current === plan.id
+      const live = joining ? yield* liveLeases(root) : yield* Effect.as(refuseLiveLeases(root), 0)
       yield* refuseInterrupted(root, "interrupted transaction; run recover")
-      yield* migratePiChangelog(plan, receipt)
+      if (live === 0) yield* migratePiChangelog(plan, receipt)
       yield* preflight(plan, receipt)
       const dir = generationDir(root, plan.id)
       const nativeFile = path.join(plan.privateRoot, "settings.json")
@@ -417,6 +428,7 @@ export const removeView = (target: ViewTarget) =>
     const root = viewLocation(target)
     const f = files(root)
     const receipt = yield* state(target)
+    yield* refuseLiveLeases(root)
     yield* refuseInterrupted(root, "run recover before remove")
     yield* preflight(target, receipt, true)
     // Journal before deletion so a killed removal can resume; never recursively remove unknown entries.
@@ -433,6 +445,7 @@ export const rollbackView = (target: ViewTarget) =>
   toViewError(withLock(viewLocation(target), Effect.gen(function*(): Effect.fn.Return<RollbackResult, ViewError | PlatformError, Requirements> {
     const root = viewLocation(target)
     const receipt = yield* state(target)
+    yield* refuseLiveLeases(root)
     yield* refuseInterrupted(root, "run recover before rollback")
     yield* preflight(target, receipt)
     if (!receipt.previous) return yield* viewError("VIEW_NO_PREVIOUS", "no previous owned selection")
@@ -463,6 +476,8 @@ export const recoverView = (target: ViewTarget) =>
       yield* preflight(target, receipt)
       return { recovered: false }
     }
+    // Finishing or undoing a journal changes the view: never under a running session.
+    yield* refuseLiveLeases(root)
     const journal = yield* readMetadata(Journal, f.journal)
     return yield* Effect.uninterruptible(Effect.gen(function*(): Effect.fn.Return<RecoverResult, ViewError | PlatformError, Requirements> {
       if ("kind" in journal && journal.kind === "pointer") {

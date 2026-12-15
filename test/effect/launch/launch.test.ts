@@ -71,16 +71,28 @@ describe("run", () => {
     for (const args of [["validate", f.file], ["run", f.file, "dev", "pi", "strict", "--"]]) expect(runSync(args).stderr).not.toContain("SECRET-DO-NOT-LOG")
   })
 
-  test("writer lock spans native lifetime; different profile roots can launch concurrently", async () => {
+  test("sessions of one profile run concurrently; the view is protected while any runs; other profiles are independent", async () => {
     const f = fixture(); native(f, `console.log('READY');process.stdin.resume();process.stdin.on('end',()=>process.exit(0));`)
     f.data.profiles.other = { ...f.data.profiles.dev }; f.save()
-    const a = start(["run", f.file, "dev", "pi", "strict", "--"]); await a.waitFor("READY")
-    expect(runSync(["apply", f.file, "dev"]).stderr).toMatch(/VIEW_LOCKED/)
-    const b = start(["run", f.file, "other", "pi", "strict", "--"]); await b.waitFor("READY")
-    a.child.stdin.end(); b.child.stdin.end()
-    expect((await a.finished()).status).toBe(0); expect((await b.finished()).status).toBe(0)
-    expect(fs.existsSync(path.join((await current(f)).privateRoot, "..", ".lock"))).toBe(false)
-  })
+    const root = path.join((await current(f)).privateRoot, "..")
+    const run = (profile: string) => ["run", f.file, profile, "pi", "strict", "--"]
+    // Two sessions of the SAME profile started together (they race for the apply gate), plus another profile.
+    const a = start(run("dev")); const a2 = start(run("dev")); const b = start(run("other"))
+    await Promise.all([a.waitFor("READY"), a2.waitFor("READY"), b.waitFor("READY")])
+    expect(fs.readdirSync(path.join(root, "leases"))).toHaveLength(2)
+    expect(fs.existsSync(path.join(root, ".lock"))).toBe(false) // the gate is not held for a session's lifetime
+    for (const args of [["apply", f.file, "dev"], ["remove", f.file, "dev"]]) {
+      const refused = runSync(args)
+      expect(refused.status).toBe(1); expect(refused.stderr).toMatch(/^hprof: error\[VIEW_IN_USE\]: view in use by a running session/)
+    }
+    f.data.profiles.dev.add = []; f.save() // a different selection cannot replace the view under running sessions
+    const changed = runSync(run("dev"))
+    expect(changed.status).toBe(1); expect(changed.stderr).toMatch(/VIEW_IN_USE/)
+    a.child.stdin.end(); a2.child.stdin.end(); b.child.stdin.end()
+    for (const session of [a, a2, b]) expect((await session.finished()).status).toBe(0)
+    expect(fs.readdirSync(path.join(root, "leases"))).toEqual([]); expect(fs.existsSync(path.join(root, ".lock"))).toBe(false)
+    expect(runSync(["apply", f.file, "dev"]).status).toBe(0) // once the sessions have exited the view can change again
+  }, 30_000)
 
   test.skipIf(process.platform === "win32")("unhandled native termination remains a termination signal at the wrapper", () => {
     const f = fixture(); native(f, "process.kill(process.pid,'SIGTERM');")

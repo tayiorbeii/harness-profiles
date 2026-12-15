@@ -2,7 +2,7 @@
 // crit 7): the COMPILED hprof binary (scripts/build.ts), copied under a new name to another
 // directory and run from an unrelated cwd with poison .env/.env.local/bunfig.toml, launches
 //   - OMP 19.4.1 (local install; startup available_commands_update only, --offline, no prompt),
-//   - Claude Code 2.1.333 / 2.1.178 / 2.1.74 (local 400 capture endpoint, fake key, fake `security`),
+//   - Claude Code 2.1.333+ (pinned, else newest installed) / 2.1.178 / 2.1.74 (local 400 capture endpoint, fake key, fake `security`),
 //   - Codex 0.171.0 (capture endpoint as the provider, synthetic file-store auth.json),
 // through `<binary> run …`. No real Keychain, credentials, sign-in or model request; disposable
 // HOME/config/project everywhere. Each adapter is skipped with an explicit reason when its binary
@@ -15,10 +15,20 @@ import * as path from "node:path"
 
 const repo = path.resolve(import.meta.dir, "../../..")
 const OMP = process.env.HPROF_OMP_BIN ?? "/tmp/hprof-omp/npm/node_modules/.bin/omp"
+// Claude's updater prunes old native versions, so pinned ones can vanish. Use the tested pins when
+// present; otherwise the newest installed version with profile-only skill controls (>= 2.1.333,
+// PROFILE_SKILL_CONTEXT_SINCE), which hprof then reports as untested. Never silently none.
+const CLAUDE_VERSIONS = path.join(os.homedir(), ".local/share/claude/versions")
+const semver = (name: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(name)?.slice(1).map(Number)
+const compare = (a: ReadonlyArray<number>, b: ReadonlyArray<number>) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!
+const pinnedProfileOnly = ["2.1.333", "2.1.337", "2.1.339"].map((v) => path.join(CLAUDE_VERSIONS, v)).filter((p) => fs.existsSync(p))
+const newestProfileOnly = (fs.existsSync(CLAUDE_VERSIONS) ? fs.readdirSync(CLAUDE_VERSIONS) : [])
+  .flatMap((name) => { const v = semver(name); return v && compare(v, [2, 1, 333]) >= 0 ? [{ name, v }] : [] })
+  .sort((a, b) => compare(b.v, a.v))[0]
+/** Claude binaries with the profile-only model-context controls (CURATION_LIMITED is not expected). */
+const PROFILE_ONLY = pinnedProfileOnly.length > 0 ? pinnedProfileOnly : newestProfileOnly ? [path.join(CLAUDE_VERSIONS, newestProfileOnly.name)] : []
 const CLAUDE = [
-  path.join(os.homedir(), ".local/share/claude/versions/2.1.333"),
-  path.join(os.homedir(), ".local/share/claude/versions/2.1.337"),
-  path.join(os.homedir(), ".local/share/claude/versions/2.1.339"),
+  ...PROFILE_ONLY,
   path.join(os.homedir(), ".nvm/versions/node/v20.10.0/bin/claude"),
   path.join(os.homedir(), ".bun/install/global/node_modules/@anthropic-ai/claude-code/cli.js")
 ].filter((p) => fs.existsSync(p))
@@ -29,6 +39,7 @@ const skipReasons = {
   codex: fs.existsSync(CODEX) ? undefined : `no Codex 0.171.0 at ${CODEX}`
 }
 for (const [adapter, reason] of Object.entries(skipReasons)) if (reason) console.warn(`[adapters-artifact] ${adapter} skipped: ${reason}`)
+if (!skipReasons.claude && PROFILE_ONLY.length === 0) console.warn(`[adapters-artifact] Claude profile-only cases skipped: no Claude >= 2.1.333 under ${CLAUDE_VERSIONS}`)
 const anyAvailable = Object.values(skipReasons).some((r) => r === undefined)
 
 const dirs: Array<string> = []
@@ -256,8 +267,8 @@ describe.skipIf(skipReasons.claude !== undefined || !anyAvailable)("compiled hpr
     }, 120_000)
   }
 
-  test("Claude-only first setup configures and launches a named profile without a Pi package or auth", async () => {
-    const w = world(CLAUDE[0]!)
+  test.skipIf(PROFILE_ONLY.length === 0)("Claude-only first setup configures and launches a named profile without a Pi package or auth", async () => {
+    const w = world(PROFILE_ONLY[0]!)
     const env = { ...w.env, HPROF_CONFIG: path.join(w.root, "registered.json") }
     const file = path.join(w.root, "first-profiles.json")
     const init = await artifact(["init", file, path.join(w.root, "state"), ".", "--shared", "--json"], env)
@@ -285,7 +296,7 @@ describe.skipIf(skipReasons.claude !== undefined || !anyAvailable)("compiled hpr
     expect(fs.existsSync(path.join(w.home, ".pi"))).toBe(false)
   }, 120_000)
 
-  for (const executable of CLAUDE.filter((file) => /2\.1\.(333|337|339)$/.test(file))) {
+  for (const executable of PROFILE_ONLY) {
     test(`${path.basename(executable)}: only the profile skill catalog reaches the model; ordinary sign-in stays native`, async () => {
       const w = world(executable)
       const project = path.join(w.root, "proj")

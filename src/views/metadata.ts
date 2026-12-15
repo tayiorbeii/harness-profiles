@@ -4,7 +4,8 @@
  *
  * Layout under `<stateRoot>/profiles/<profile>/<agent>/`:
  *   .lock, .lock.takeover        {pid, host, token}           (exclusive create)
- *   owner.json                   {version:1, manifest, profile, agent}
+ *   leases/<token>.json          {pid, host, token}           (one per running native session)
+ *   owner.json                  {version:1, manifest, profile, agent}
  *   receipt.json                 Receipt (replaced via receipt.json.next + rename)
  *   journal.json                 Journal (apply | pointer | remove)
  *   generations/<planId>/        settings.json, generated files, skills/<id> -> canonical bundle
@@ -96,6 +97,7 @@ export type LockRecord = typeof LockRecord.Type
 export const files = (root: string) => ({
   lock: path.join(root, ".lock"),
   gate: path.join(root, ".lock.takeover"),
+  leases: path.join(root, "leases"),
   owner: path.join(root, "owner.json"),
   receipt: path.join(root, "receipt.json"),
   staged: path.join(root, "receipt.json.next"),
