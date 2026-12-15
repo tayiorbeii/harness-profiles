@@ -134,8 +134,8 @@ export const liveLeases = (root: string): Effect.Effect<number, ViewError | Plat
   })
 
 /** Fail with VIEW_IN_USE while any session may be running. Call only while holding the primary lock. */
-export const refuseLiveLeases = (root: string) =>
-  Effect.flatMap(liveLeases(root), (live) => live > 0 ? Effect.fail(viewError("VIEW_IN_USE", leased(files(root).leases))) : Effect.void)
+export const refuseLiveLeases = (root: string, message?: string) =>
+  Effect.flatMap(liveLeases(root), (live) => live > 0 ? Effect.fail(viewError("VIEW_IN_USE", message ?? leased(files(root).leases))) : Effect.void)
 
 /** Bounded wait for a primary lock held by another process's short transaction (a stale lock still fails closed). */
 const GATE_RETRIES = 100

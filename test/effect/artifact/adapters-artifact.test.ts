@@ -2,7 +2,7 @@
 // crit 7): the COMPILED hprof binary (scripts/build.ts), copied under a new name to another
 // directory and run from an unrelated cwd with poison .env/.env.local/bunfig.toml, launches
 //   - OMP 19.4.1 (local install; startup available_commands_update only, --offline, no prompt),
-//   - Claude Code 2.1.333+ (pinned, else newest installed) / 2.1.178 / 2.1.74 (local 400 capture endpoint, fake key, fake `security`),
+//   - the installed Claude Code (local 400 capture endpoint, fake key, fake `security`),
 //   - Codex 0.171.0 (capture endpoint as the provider, synthetic file-store auth.json),
 // through `<binary> run …`. No real Keychain, credentials, sign-in or model request; disposable
 // HOME/config/project everywhere. Each adapter is skipped with an explicit reason when its binary
@@ -12,34 +12,19 @@ import * as fs from "node:fs"
 import { createServer, type Server } from "node:http"
 import * as os from "node:os"
 import * as path from "node:path"
+import { CLAUDE, PROFILE_ONLY_CLAUDE } from "../support/claude-binaries.ts"
 
 const repo = path.resolve(import.meta.dir, "../../..")
 const OMP = process.env.HPROF_OMP_BIN ?? "/tmp/hprof-omp/npm/node_modules/.bin/omp"
-// Claude's updater prunes old native versions, so pinned ones can vanish. Use the tested pins when
-// present; otherwise the newest installed version with profile-only skill controls (>= 2.1.333,
-// PROFILE_SKILL_CONTEXT_SINCE), which hprof then reports as untested. Never silently none.
-const CLAUDE_VERSIONS = path.join(os.homedir(), ".local/share/claude/versions")
-const semver = (name: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(name)?.slice(1).map(Number)
-const compare = (a: ReadonlyArray<number>, b: ReadonlyArray<number>) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!
-const pinnedProfileOnly = ["2.1.333", "2.1.337", "2.1.339"].map((v) => path.join(CLAUDE_VERSIONS, v)).filter((p) => fs.existsSync(p))
-const newestProfileOnly = (fs.existsSync(CLAUDE_VERSIONS) ? fs.readdirSync(CLAUDE_VERSIONS) : [])
-  .flatMap((name) => { const v = semver(name); return v && compare(v, [2, 1, 333]) >= 0 ? [{ name, v }] : [] })
-  .sort((a, b) => compare(b.v, a.v))[0]
-/** Claude binaries with the profile-only model-context controls (CURATION_LIMITED is not expected). */
-const PROFILE_ONLY = pinnedProfileOnly.length > 0 ? pinnedProfileOnly : newestProfileOnly ? [path.join(CLAUDE_VERSIONS, newestProfileOnly.name)] : []
-const CLAUDE = [
-  ...PROFILE_ONLY,
-  path.join(os.homedir(), ".nvm/versions/node/v20.10.0/bin/claude"),
-  path.join(os.homedir(), ".bun/install/global/node_modules/@anthropic-ai/claude-code/cli.js")
-].filter((p) => fs.existsSync(p))
+const PROFILE_ONLY = PROFILE_ONLY_CLAUDE
 const CODEX = path.join(os.homedir(), ".bun/bin/codex")
 const skipReasons = {
   omp: fs.existsSync(OMP) ? undefined : `no OMP 19.4.1 at ${OMP} (set HPROF_OMP_BIN to a disposable install)`,
-  claude: CLAUDE.length > 0 ? undefined : "no Claude Code binary (2.1.333/2.1.178/2.1.74) installed",
+  claude: CLAUDE.length > 0 ? undefined : "no claude on PATH (set HPROF_CLAUDE_BIN)",
   codex: fs.existsSync(CODEX) ? undefined : `no Codex 0.171.0 at ${CODEX}`
 }
 for (const [adapter, reason] of Object.entries(skipReasons)) if (reason) console.warn(`[adapters-artifact] ${adapter} skipped: ${reason}`)
-if (!skipReasons.claude && PROFILE_ONLY.length === 0) console.warn(`[adapters-artifact] Claude profile-only cases skipped: no Claude >= 2.1.333 under ${CLAUDE_VERSIONS}`)
+if (!skipReasons.claude && PROFILE_ONLY.length === 0) console.warn("[adapters-artifact] Claude profile-only cases skipped: the installed claude is older than 2.1.333")
 const anyAvailable = Object.values(skipReasons).some((r) => r === undefined)
 
 const dirs: Array<string> = []

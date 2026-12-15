@@ -8,7 +8,7 @@ import * as path from "node:path"
 import { withLease, withLock } from "../../../src/views/lock.ts"
 import { applyView, recoverView, removeView, rollbackView, viewLocation } from "../../../src/views/transactions.ts"
 import { fixture } from "../domain/fixture.ts"
-import { current, failure, hprof, layer, linkType, realFs, realHost, replan, run } from "./helpers.ts"
+import { crash, current, failure, hprof, layer, linkType, realFs, realHost, replan, run } from "./helpers.ts"
 
 describe("scoped writer lock", () => {
   test("released exactly once on success and failure; never a lock that is no longer ours", async () => {
@@ -221,22 +221,61 @@ describe("Pi preferences in owned views (port of test/preferences.test.js; nativ
     }
   }, 60_000)
 
-  test("changing preferences needs explicit remove/reapply and preserves native/unowned state", () => {
+  test("changing preferences replaces the owned native settings in place and preserves native/unowned state", () => {
     const f = fixture(); f.data.profiles.dev.settings = { pi: { defaultModel: "fixture-model-a", quietStartup: true } }; f.save()
     const p = JSON.parse(hprof("plan", f.file, "dev", "--json").stdout)
     expect(hprof("apply", f.file, "dev").status).toBe(0)
-    const nativeFile = path.join(p.privateRoot, "settings.json"); const original = fs.readFileSync(nativeFile)
+    const nativeFile = path.join(p.privateRoot, "settings.json")
     fs.writeFileSync(path.join(p.privateRoot, "auth.json"), "fixture-only")
     fs.symlinkSync(path.join(f.root, "manual"), path.join(p.privateRoot, "user-link"), linkType)
     f.data.profiles.dev.settings.pi.defaultModel = "fixture-model-b"; f.save()
     const changed = hprof("apply", f.file, "dev")
-    expect(changed.status).toBe(1); expect(changed.stderr).toMatch(/settings contract changed.*remove/)
-    expect(fs.readFileSync(nativeFile)).toEqual(original)
-    expect(hprof("remove", f.file, "dev").status).toBe(0); expect(hprof("apply", f.file, "dev").status).toBe(0)
+    expect(changed).toMatchObject({ status: 0, stderr: "" }) // no explicit remove step
     expect(JSON.parse(fs.readFileSync(nativeFile, "utf8")).defaultModel).toBe("fixture-model-b")
+    const root = path.dirname(p.privateRoot)
+    const receipt = JSON.parse(fs.readFileSync(path.join(root, "receipt.json"), "utf8"))
+    expect(receipt.previous).toBe(p.id); expect(receipt.generations).toHaveLength(2)
+    for (const leftover of ["journal.json", "receipt.json.next", ".lock"]) expect(fs.existsSync(path.join(root, leftover))).toBe(false)
+    expect(fs.existsSync(path.join(p.privateRoot, ".hprof-settings.json.next"))).toBe(false)
     expect(fs.readFileSync(path.join(p.privateRoot, "auth.json"), "utf8")).toBe("fixture-only")
     expect(fs.lstatSync(path.join(p.privateRoot, "user-link")).isSymbolicLink()).toBe(true)
+    // Rollback brings the previous selection's settings back from its own generation copy.
+    expect(hprof("rollback", f.file, "dev").status).toBe(0)
+    expect(JSON.parse(fs.readFileSync(nativeFile, "utf8")).defaultModel).toBe("fixture-model-a")
+    expect(hprof("remove", f.file, "dev").status).toBe(0)
+    expect(fs.existsSync(nativeFile)).toBe(false)
+    expect(fs.readFileSync(path.join(p.privateRoot, "auth.json"), "utf8")).toBe("fixture-only")
   }, 30_000)
+
+  test("a hand-edited native settings file is never replaced", async () => {
+    const f = fixture(); f.data.profiles.dev.settings = { pi: { defaultModel: "fixture-model-a" } }; f.save()
+    const p = await current(f); await run(applyView(p, replan(f)))
+    const nativeFile = path.join(p.privateRoot, "settings.json"); fs.writeFileSync(nativeFile, '{"user":"edit"}\n')
+    f.data.profiles.dev.settings.pi.defaultModel = "fixture-model-b"; f.save()
+    expect(await failure(applyView(await current(f), replan(f)))).toBe("VIEW_DRIFT: owned entry drift: settings.json")
+    expect(fs.readFileSync(nativeFile, "utf8")).toBe('{"user":"edit"}\n')
+  })
+
+  for (const [point, suffix] of [["before the native rename", ".hprof-settings.json.next"], ["before the receipt commit", "receipt.json.next"]] as const) {
+    test(`a crash ${point} rolls the native settings replacement forward on recover`, async () => {
+      const f = fixture(); f.data.profiles.dev.settings = { pi: { defaultModel: "fixture-model-a" } }; f.save()
+      const p = await current(f); await run(applyView(p, replan(f)))
+      f.data.profiles.dev.settings.pi.defaultModel = "fixture-model-b"; f.save()
+      expect(crash("apply", f.file, "rename", suffix, 74)).toBe(74)
+      const root = viewLocation(p)
+      expect(JSON.parse(fs.readFileSync(path.join(root, "journal.json"), "utf8")).kind).toBe("native")
+      const q = await current(f)
+      expect(await run(recoverView(q))).toEqual({ recovered: true, committed: true })
+      const nativeFile = path.join(p.privateRoot, "settings.json")
+      expect(JSON.parse(fs.readFileSync(nativeFile, "utf8")).defaultModel).toBe("fixture-model-b")
+      for (const leftover of ["journal.json", "receipt.json.next", ".lock"]) expect(fs.existsSync(path.join(root, leftover))).toBe(false)
+      expect(fs.existsSync(path.join(p.privateRoot, ".hprof-settings.json.next"))).toBe(false)
+      const receipt = JSON.parse(fs.readFileSync(path.join(root, "receipt.json"), "utf8"))
+      expect(receipt.current).toBe(p.id) // the selection commit had not happened yet
+      expect((await run(applyView(q, replan(f)))).unchanged).toBe(false)
+      expect(JSON.parse(fs.readFileSync(path.join(root, "receipt.json"), "utf8")).current).toBe(q.id)
+    })
+  }
 })
 
 describe("generated contributions outside the plan id", () => {

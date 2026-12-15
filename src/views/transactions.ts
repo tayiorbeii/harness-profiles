@@ -297,11 +297,53 @@ const commitPointer = (root: string, next: Receipt) => {
   }))
 }
 
+/** Staging name for a native settings.json replacement (private root; recognizable, never reused blindly). */
+const NATIVE_STAGED = ".hprof-settings.json.next"
+
+/**
+ * Bring the owned native settings.json to `text` and commit `next`. Idempotent, so the normal
+ * path and recovery share it. The live file must be exactly the replaced owned entry or already
+ * the new one; a leftover staging file must be the new text. Anything else is drift and is preserved.
+ */
+const finishNative = Effect.fnUntraced(function*(root: string, privateRoot: string, previous: Entry, next: Receipt, text: string) {
+  const fs = yield* FileSystem.FileSystem
+  const wanted = next.nativeEntries["settings.json"]!
+  const nativeFile = path.join(privateRoot, "settings.json")
+  const staged = path.join(privateRoot, NATIVE_STAGED)
+  if (yield* exists(staged)) {
+    if (!(yield* entryMatches(staged, wanted))) return yield* viewError("VIEW_DRIFT", `unrecognized ${NATIVE_STAGED}; preserved for inspection`)
+  }
+  if (!(yield* entryMatches(nativeFile, wanted))) {
+    if (!(yield* entryMatches(nativeFile, previous))) return yield* viewError("VIEW_DRIFT", "owned entry drift: settings.json")
+    if (!(yield* exists(staged))) yield* writeFileNew(staged, text)
+    yield* fs.rename(staged, nativeFile)
+  } else if (yield* exists(staged)) yield* unlink(staged)
+  yield* dropStaged(root, next)
+  yield* atomicJson(files(root).receipt, next)
+})
+
+/**
+ * Replace the owned native settings.json with `settings` (journaled, roll-forward). Callers hold
+ * the lock, have verified the view (preflight) and refused live sessions.
+ */
+const replaceNativeSettings = (root: string, privateRoot: string, receipt: Receipt, settings: string) => {
+  const previous = receipt.nativeEntries["settings.json"]!
+  const next: Receipt = { ...receipt, nativeEntries: { ...receipt.nativeEntries, "settings.json": { kind: "file", hash: digest(settings) } } }
+  return Effect.uninterruptible(Effect.gen(function*() {
+    yield* writeNew(files(root).journal, { kind: "native", previous, next, settings })
+    yield* finishNative(root, privateRoot, previous, next, settings)
+    yield* unlink(files(root).journal)
+    return next
+  }))
+}
+
 /** Platform failures surface as VIEW_FILE_ACCESS; other typed errors pass through. */
 const toViewError = <A, E, R>(effect: Effect.Effect<A, E | PlatformError, R>): Effect.Effect<A, Exclude<E, PlatformError> | ViewError, R> =>
   Effect.mapError(effect, (error) => isPlatformError(error) ? fileAccess(error) : error as Exclude<E, PlatformError>)
 
 const STALE = "stale plan; regenerate after manifest/source/path changes"
+const CHANGED_UNDER_SESSION =
+  "a running session of this profile uses a different plan (the profile, its skills, generated settings or the hprof version changed since it started); launch again after it exits"
 
 /**
  * Materialize `plan` as the current generation. `replan` recomputes the plan
@@ -335,10 +377,10 @@ export const applyView = <E, R>(
     return yield* withLock(root, Effect.gen(function*(): Effect.fn.Return<ApplyResult, ViewError | PlatformError | E, R | Requirements> {
       yield* fresh
       const f = files(root)
-      const receipt = yield* state(plan)
+      let receipt = yield* state(plan)
       // Joining running sessions is read-only: only an already-current plan may, and nothing is migrated under them.
       const joining = options.join === true && receipt.current === plan.id
-      const live = joining ? yield* liveLeases(root) : yield* Effect.as(refuseLiveLeases(root), 0)
+      const live = joining ? yield* liveLeases(root) : yield* Effect.as(refuseLiveLeases(root, options.join === true ? CHANGED_UNDER_SESSION : undefined), 0)
       yield* refuseInterrupted(root, "interrupted transaction; run recover")
       if (live === 0) yield* migratePiChangelog(plan, receipt)
       yield* preflight(plan, receipt)
@@ -357,9 +399,10 @@ export const applyView = <E, R>(
       if (receipt.current === plan.id) return { planId: plan.id, generation: dir, unchanged: true }
       const owned = receipt.nativeEntries["settings.json"]
       if (!owned && (yield* exists(nativeFile))) return yield* viewError("VIEW_UNOWNED", "unowned native settings.json")
-      if (owned && (owned.kind !== "file" || owned.hash !== digest(settings))) {
-        return yield* viewError("VIEW_SETTINGS_CHANGED", "native settings contract changed; remove view explicitly first")
-      }
+      if (owned && owned.kind !== "file") return yield* viewError("VIEW_SETTINGS_CHANGED", "native settings.json is not an owned file; remove view explicitly first")
+      // A changed settings contract (profile edit, hprof upgrade) replaces the owned file in place. Safe here:
+      // preflight verified it is exactly ours, and no session is running (joining never reaches this point).
+      const replaceSettings = owned !== undefined && owned.hash !== digest(settings)
       // Native links: owned ones were verified by preflight (missing/replaced = drift); new ones need a free path.
       const ownedLinks = Object.entries(receipt.nativeEntries).filter(([relative]) => relative !== "settings.json")
       const wanted: Record<string, Entry> = Object.fromEntries(links.map((link) => [link.relative, { kind: "link" as const, target: link.target }]))
@@ -375,11 +418,14 @@ export const applyView = <E, R>(
         newLinks[link.relative] = { kind: "link", target: link.target }
       }
       const nativeEntries: Record<string, Entry> = { "settings.json": { kind: "file", hash: digest(settings) }, ...wanted }
+      const collision = !receipt.generations.some((g) => g.id === plan.id) && (yield* exists(dir))
+      if (collision) return yield* viewError("VIEW_UNOWNED", "unowned generation collision; not claiming it in a recovery journal")
+      // Every refusal is above: from here the native settings replacement and the selection commit both proceed.
+      if (replaceSettings) receipt = yield* replaceNativeSettings(root, plan.privateRoot, receipt, settings)
       if (receipt.generations.some((g) => g.id === plan.id)) {
         yield* commitPointer(root, { ...receipt, previous: receipt.current, current: plan.id })
         return { planId: plan.id, generation: dir, unchanged: false }
       }
-      if (yield* exists(dir)) return yield* viewError("VIEW_UNOWNED", "unowned generation collision; not claiming it in a recovery journal")
       const nativeCreated = !owned
       const host = yield* ViewHost
       yield* Effect.uninterruptible(Effect.gen(function*() {
@@ -444,14 +490,21 @@ export const removeView = (target: ViewTarget) =>
 export const rollbackView = (target: ViewTarget) =>
   toViewError(withLock(viewLocation(target), Effect.gen(function*(): Effect.fn.Return<RollbackResult, ViewError | PlatformError, Requirements> {
     const root = viewLocation(target)
-    const receipt = yield* state(target)
+    let receipt = yield* state(target)
     yield* refuseLiveLeases(root)
     yield* refuseInterrupted(root, "run recover before rollback")
     yield* preflight(target, receipt)
-    if (!receipt.previous) return yield* viewError("VIEW_NO_PREVIOUS", "no previous owned selection")
-    const next = { ...receipt, current: receipt.previous, previous: receipt.current }
+    const previous = receipt.previous
+    if (!previous) return yield* viewError("VIEW_NO_PREVIOUS", "no previous owned selection")
+    // A previous selection with other native settings gets them back from its own verified generation copy.
+    const restored = receipt.generations.find((g) => g.id === previous)?.entries["settings.json"]
+    const owned = receipt.nativeEntries["settings.json"]
+    if (restored?.kind === "file" && owned?.kind === "file" && restored.hash !== owned.hash) {
+      receipt = yield* replaceNativeSettings(root, target.privateRoot, receipt, yield* readMetadataText(path.join(generationDir(root, previous), "settings.json")))
+    }
+    const next = { ...receipt, current: previous, previous: receipt.current }
     yield* commitPointer(root, next)
-    return { current: receipt.previous, restored: "owned reference selection only; source bytes/native auth/session state not restored" }
+    return { current: previous, restored: "owned reference selection only; source bytes/native auth/session state not restored" }
   })))
 
 const dropStaged = Effect.fnUntraced(function*(root: string, expected: unknown) {
@@ -480,6 +533,17 @@ export const recoverView = (target: ViewTarget) =>
     yield* refuseLiveLeases(root)
     const journal = yield* readMetadata(Journal, f.journal)
     return yield* Effect.uninterruptible(Effect.gen(function*(): Effect.fn.Return<RecoverResult, ViewError | PlatformError, Requirements> {
+      if ("kind" in journal && journal.kind === "native") {
+        // Roll forward only from exactly the replaced or the replacement receipt, with text matching its hash.
+        const wanted = journal.next.nativeEntries["settings.json"]
+        const before = { ...journal.next, nativeEntries: { ...journal.next.nativeEntries, "settings.json": journal.previous } }
+        if (wanted?.kind !== "file" || wanted.hash !== digest(journal.settings) || !(same(receipt, journal.next) || same(receipt, before))) {
+          return yield* viewError("VIEW_DRIFT", "native settings journal does not match the receipt; preserved for inspection")
+        }
+        yield* finishNative(root, target.privateRoot, journal.previous, journal.next, journal.settings)
+        yield* unlink(f.journal)
+        return { recovered: true, committed: true }
+      }
       if ("kind" in journal && journal.kind === "pointer") {
         yield* preflight(target, receipt)
         yield* dropStaged(root, journal.next)
