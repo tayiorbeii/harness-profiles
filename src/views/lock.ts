@@ -25,7 +25,7 @@
  * the takeover check→unlink→acquire group is uninterruptible. Nothing here
  * waits, so there is no long interruptible section.
  */
-import { Effect, FileSystem, Option, Ref, Schedule, Schema, type Scope } from "effect"
+import { Effect, FileSystem, Option, Ref, Schema, type Scope } from "effect"
 import type { PlatformError } from "effect/PlatformError"
 import * as path from "node:path"
 import { type ViewError, viewError } from "./errors.ts"
@@ -137,21 +137,9 @@ export const liveLeases = (root: string): Effect.Effect<number, ViewError | Plat
 export const refuseLiveLeases = (root: string, message?: string) =>
   Effect.flatMap(liveLeases(root), (live) => live > 0 ? Effect.fail(viewError("VIEW_IN_USE", message ?? leased(files(root).leases))) : Effect.void)
 
-/** Bounded wait for a primary lock held by another process's short transaction (a stale lock still fails closed). */
-const GATE_RETRIES = 100
+/** Bounded wait (about thirty seconds) for a primary lock held by another live process; a dead owner's lock is repaired. */
+const GATE_RETRIES = 600
 const GATE_POLL = "50 millis"
-
-/**
- * Re-run `effect` while it fails with VIEW_LOCKED, up to about five seconds.
- * For launch admission only: two sessions started together briefly contend for
- * the gate, and one must not fail because the other is mid-apply.
- */
-export const whileGateBusy = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.retry(effect, {
-    schedule: Schedule.spaced(GATE_POLL),
-    times: GATE_RETRIES,
-    while: (error: E) => typeof error === "object" && error !== null && (error as { code?: unknown }).code === "VIEW_LOCKED"
-  })
 
 /**
  * Admit a session: under the primary lock run `admit` (checks that must hold
@@ -160,20 +148,50 @@ export const whileGateBusy = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
  * failure or interruption. Concurrent sessions of one view each hold their own
  * lease; view mutators refuse while any exists.
  */
-export const withLease = <C, A, E1, E2, R1, R2>(
+export const withLease = <C, A, E1, E2, R1, R2, R3 = never>(
   root: string,
   admit: Effect.Effect<C, E1, R1>,
-  body: (admitted: C) => Effect.Effect<A, E2, R2>
-) =>
-  Effect.acquireUseRelease(
-    whileGateBusy(withLock(root, Effect.gen(function*() {
-      const admitted = yield* admit
-      const token = yield* registerLease(root)
-      return { admitted, token }
-    }))),
+  body: (admitted: C) => Effect.Effect<A, E2, R2>,
+  /** Optional repair for what a crashed process left (a dead owner's lock, an interrupted step); errors are ignored. */
+  heal?: Effect.Effect<unknown, unknown, R3>
+) => {
+  type Admitted = { readonly admitted: C; readonly token: string }
+  const once = withLock(root, Effect.gen(function*() {
+    const admitted = yield* admit
+    const token = yield* registerLease(root)
+    return { admitted, token }
+  }))
+  const codeOf = (error: unknown) => (error as { code?: unknown } | null)?.code
+  // Wait for a lock held by a live process (bounded); repair a dead owner's lock or an interrupted step.
+  const attempt = (left: number, heals: number): Effect.Effect<Admitted, E1 | ViewError | PlatformError, R1 | R3 | Requirements> =>
+    Effect.catchIf(once, (error) => left > 0 && (codeOf(error) === "VIEW_LOCKED" || (heal !== undefined && heals > 0 && codeOf(error) === "VIEW_INTERRUPTED")), (error) =>
+      Effect.gen(function*() {
+        const repair = heal !== undefined && heals > 0 && (codeOf(error) === "VIEW_INTERRUPTED" || (yield* lockOwnerDead(root)))
+        if (repair) yield* Effect.ignore(heal!)
+        else yield* Effect.sleep(GATE_POLL)
+        return yield* attempt(left - 1, repair ? heals - 1 : heals)
+      }))
+  return Effect.acquireUseRelease(
+    attempt(GATE_RETRIES, HEAL_ATTEMPTS),
     ({ admitted }) => body(admitted),
     ({ token }) => releaseIfOurs(leaseFile(root, token), token)
   )
+}
+
+/** Repairs a launch may attempt before reporting the failure. */
+const HEAL_ATTEMPTS = 3
+
+/** True only when the primary lock's record names a dead process on this host. */
+export const lockOwnerDead = (root: string): Effect.Effect<boolean, never, Requirements> =>
+  Effect.gen(function*() {
+    const text = yield* Effect.option(readMetadataText(files(root).lock))
+    if (Option.isNone(text)) return false
+    const parsed = yield* Effect.option(Effect.try(() => JSON.parse(text.value) as unknown))
+    const record = Option.flatMap(parsed, decodeLock)
+    const host = yield* ViewHost
+    if (Option.isNone(record) || record.value.host !== host.identity.host || !Number.isSafeInteger(record.value.pid) || record.value.pid < 1) return false
+    return (yield* host.processState(record.value.pid)) === "dead"
+  }).pipe(Effect.orElseSucceed(() => false))
 
 /** As {@link withLock}, but first take over a lock left by a dead same-host process. */
 export const withRecoveryLock = <A, E, R>(root: string, body: Effect.Effect<A, E, R>) =>

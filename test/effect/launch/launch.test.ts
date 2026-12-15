@@ -8,7 +8,7 @@ import * as path from "node:path"
 import { childEnvironment, defaultContribution, type LaunchContribution } from "../../../src/launch/invocation.ts"
 import { FORWARDED_SIGNALS, launchProfile } from "../../../src/launch/lifetime.ts"
 import { fixture } from "../domain/fixture.ts"
-import { current, layer, realFs, replan } from "../views/helpers.ts"
+import { crash, current, layer, realFs, replan } from "../views/helpers.ts"
 import { native, runSync, start } from "./helpers.ts"
 
 const OBSERVE = `console.log(JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),root:process.env.PI_CODING_AGENT_DIR,keys:Object.keys(process.env)}));`
@@ -85,13 +85,26 @@ describe("run", () => {
       const refused = runSync(args)
       expect(refused.status).toBe(1); expect(refused.stderr).toMatch(/^hprof: error\[VIEW_IN_USE\]: view in use by a running session/)
     }
-    f.data.profiles.dev.add = []; f.save() // a different selection cannot replace the view under running sessions
-    const changed = runSync(run("dev"))
-    expect(changed.status).toBe(1); expect(changed.stderr).toMatch(/VIEW_IN_USE/)
-    a.child.stdin.end(); a2.child.stdin.end(); b.child.stdin.end()
-    for (const session of [a, a2, b]) expect((await session.finished()).status).toBe(0)
+    f.data.profiles.dev.add = []; f.save() // a changed profile still launches beside the running sessions
+    const changed = start(run("dev")); await changed.waitFor("READY")
+    expect(fs.readdirSync(path.join(root, "leases"))).toHaveLength(3)
+    a.child.stdin.end(); a2.child.stdin.end(); b.child.stdin.end(); changed.child.stdin.end()
+    for (const session of [a, a2, b, changed]) expect((await session.finished()).status).toBe(0)
     expect(fs.readdirSync(path.join(root, "leases"))).toEqual([]); expect(fs.existsSync(path.join(root, ".lock"))).toBe(false)
     expect(runSync(["apply", f.file, "dev"]).status).toBe(0) // once the sessions have exited the view can change again
+  }, 30_000)
+
+  test("a launch repairs what a killed hprof left: a dead owner's lock and an interrupted step", async () => {
+    const f = fixture(); native(f, "process.exit(0)")
+    expect(runSync(["run", f.file, "dev", "pi", "strict", "--"]).status).toBe(0)
+    f.data.profiles.dev.add = []; f.save()
+    expect(crash("apply", f.file, "rename", "receipt.json.next", 75)).toBe(75) // leaves .lock (dead pid) + journal
+    const root = path.join((await current(f)).privateRoot, "..")
+    for (const leftover of [".lock", "journal.json"]) expect(fs.existsSync(path.join(root, leftover))).toBe(true)
+    const r = runSync(["run", f.file, "dev", "pi", "strict", "--"])
+    expect(r).toMatchObject({ status: 0, stderr: "" })
+    for (const leftover of [".lock", "journal.json", "receipt.json.next"]) expect(fs.existsSync(path.join(root, leftover))).toBe(false)
+    expect(fs.readdirSync(path.join(root, "leases"))).toEqual([])
   }, 30_000)
 
   test.skipIf(process.platform === "win32")("unhandled native termination remains a termination signal at the wrapper", () => {
@@ -168,8 +181,9 @@ describe("launch lifetime (Effect seam)", () => {
     expect(Exit.hasInterrupts(exit)).toBe(true)
     const pid = Number(fs.readFileSync(pidFile, "utf8"))
     expect(() => process.kill(pid, 0)).toThrow()
-    // apply's own lock, then the lock spanning the native lifetime: each released exactly once
-    expect(fs.existsSync(lock)).toBe(false); expect([lockCreates, lockRemovals]).toEqual([2, 2])
+    // One lock hold (apply + lease registration), released exactly once; the lease released too.
+    expect(fs.existsSync(lock)).toBe(false); expect([lockCreates, lockRemovals]).toEqual([1, 1])
+    expect(fs.readdirSync(path.join(path.dirname(lock), "leases"))).toEqual([])
     expect(FORWARDED_SIGNALS.map((signal) => process.listenerCount(signal))).toEqual(before)
   })
 

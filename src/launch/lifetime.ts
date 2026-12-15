@@ -1,11 +1,12 @@
 /**
  * Native child lifetime for `hprof run`.
  *
- * apply (owned view) → writer lock → receipt still selects this plan → register
- * a session lease → release the lock → spawn → wait → release the lease. The
- * lease, not the lock, spans the native lifetime: any number of sessions of one
- * profile run at once, and view mutators refuse (VIEW_IN_USE) while one runs.
- * Launch waits a few seconds for the lock when another launch holds it mid-apply.
+ * writer lock → apply (owned view) → register a session lease → release the
+ * lock → spawn → wait → release the lease. The lease, not the lock, spans the
+ * native lifetime: any number of sessions of one profile run at once, even
+ * across profile or hprof changes (each reads only its own immutable
+ * generation); remove/rollback/recover refuse (VIEW_IN_USE) while one runs.
+ * Launch waits a few seconds for the lock when another launch holds it.
  *
  * - The child gets literal argv, the profile cwd, an explicit environment
  *   (extendEnv false), inherited stdio, no shell, and stays in our process
@@ -37,9 +38,8 @@ import * as FileSystem from "effect/FileSystem"
 import { isPlatformError, type PlatformError } from "effect/PlatformError"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import type { ViewHost } from "../views/host.ts"
-import { whileGateBusy, withLease } from "../views/lock.ts"
-import { files, readMetadata, Receipt } from "../views/metadata.ts"
-import { applyView, type ViewPlan, viewLocation } from "../views/transactions.ts"
+import { withLease } from "../views/lock.ts"
+import { applyView, recoverView, type ViewPlan, viewLocation } from "../views/transactions.ts"
 import { LaunchError, launchError } from "./errors.ts"
 import { checkExecutable, childEnvironment, defaultContribution, type LaunchContribution, type LaunchPlan, nativeInvocation, type NativeInvocation, validateForwarded } from "./invocation.ts"
 
@@ -173,20 +173,23 @@ export const launchProfile = <E, R>(
     yield* Effect.fromResult(checkExecutable(contribution.replaceBaseArgs?.executable ?? plan.executable, process.platform))
     // Preflight the merged argv (e.g. a combined prompt over the argument limit) before any mutation.
     yield* Effect.fromResult(nativeInvocation(plan, path.join(viewLocation(plan), "generations", plan.id), forwarded, process.platform, contribution))
-    const applied = yield* whileGateBusy(applyView({ ...plan, generated: [...(plan.generated ?? []), ...contribution.generated] }, replan, { join: true }))
     const root = viewLocation(plan)
-    return yield* withLease(root, Effect.gen(function*() {
-      const receipt = yield* readMetadata(Receipt, files(root).receipt)
-      if (receipt.current !== plan.id) return yield* launchError("LAUNCH_SELECTION_CHANGED", "selection changed before launch; retry with fresh plan")
+    // One lock hold: apply (adding a generation and repointing if this plan is new, even beside running
+    // sessions), then register this session's lease. The child only ever reads its own generation.
+    const admit = Effect.gen(function*() {
+      const applied = yield* applyView({ ...plan, generated: [...(plan.generated ?? []), ...contribution.generated] }, replan, { join: true, held: true })
       return yield* Effect.fromResult(nativeInvocation(plan, applied.generation, forwarded, process.platform, contribution))
-    }), (invocation) => Effect.gen(function*() {
+    })
+    return yield* withLease(root, admit, (invocation) => Effect.gen(function*() {
       for (const line of contribution.notices ?? []) yield* Console.error(line)
       const unlisted = unlistedNotice(plan.agent, invocation)
       if (unlisted !== null) yield* Console.error(unlisted)
       const notice = extensionNotice(invocation)
       if (notice !== null) yield* Console.error(notice)
       return yield* runChild(invocation, childEnvironment(plan, source, contribution))
-    })).pipe(
+      // A crashed hprof's stale lock or interrupted step is repaired by the supported recovery
+      // (dead same-host owners only), not reported as "run recover".
+    }), recoverView(plan)).pipe(
       Effect.mapError((error) => isPlatformError(error) ? launchError("LAUNCH_SPAWN_FAILED", `native launch failed: ${error.reason._tag}`) : error)
     )
   })

@@ -219,7 +219,8 @@ const state = Effect.fnUntraced(function*(target: ViewTarget) {
   const root = viewLocation(target)
   const f = files(root)
   if (!(yield* exists(f.owner))) {
-    const entries = (yield* readDirectory(root)).filter((entry) => entry !== ".lock")
+    // hprof's own coordination files (lock, takeover gate, session leases) are not foreign content.
+    const entries = (yield* readDirectory(root)).filter((entry) => ![".lock", ".lock.takeover", "leases"].includes(entry))
     if (entries.length) return yield* viewError("VIEW_UNOWNED", "unowned target directory; choose an empty state root")
     yield* writeNew(f.owner, ownerRecord(target))
   }
@@ -342,22 +343,24 @@ const toViewError = <A, E, R>(effect: Effect.Effect<A, E | PlatformError, R>): E
   Effect.mapError(effect, (error) => isPlatformError(error) ? fileAccess(error) : error as Exclude<E, PlatformError>)
 
 const STALE = "stale plan; regenerate after manifest/source/path changes"
-const CHANGED_UNDER_SESSION =
-  "a running session of this profile uses a different plan (the profile, its skills, generated settings or the hprof version changed since it started); launch again after it exits"
 
 /**
  * Materialize `plan` as the current generation. `replan` recomputes the plan
  * from current inputs; apply refuses unless its id still matches (checked
  * before and under the lock).
  *
- * Changing the view while a session runs (a live lease) is refused with
- * VIEW_LOCKED. `join` (launch only) lets a plan that is already current
- * succeed unchanged alongside running sessions.
+ * `join` (launches): coexist with running sessions. Generations are immutable and
+ * never removed while a lease is live, and each session reads only its own
+ * generation (its settings, skills and host files), so a launch may add a new
+ * generation and repoint the view even while other sessions run. Without
+ * `join` (explicit `hprof apply`) a live session refuses with VIEW_IN_USE.
+ * `held`: the caller already holds the writer lock (launch admission applies and
+ * registers its lease in one hold, so no other launch can repoint in between).
  */
 export const applyView = <E, R>(
   plan: ViewPlan,
   replan: Effect.Effect<{ readonly id: string }, E, R>,
-  options: { readonly join?: boolean } = {}
+  options: { readonly join?: boolean; readonly held?: boolean } = {}
 ) =>
   toViewError(Effect.gen(function*() {
     if (!plan.capability.launch || plan.mode === "describe") {
@@ -372,16 +375,15 @@ export const applyView = <E, R>(
       return yield* viewError("VIEW_UNSAFE_PATH", "unsafe plan or skill id")
     }
     const fresh = Effect.flatMap(replan, (now) => now.id === plan.id ? Effect.void : Effect.fail(viewError("VIEW_STALE_PLAN", STALE)))
-    yield* fresh
+    if (options.held !== true) yield* fresh
     const root = viewLocation(plan)
-    return yield* withLock(root, Effect.gen(function*(): Effect.fn.Return<ApplyResult, ViewError | PlatformError | E, R | Requirements> {
+    const body = Effect.gen(function*(): Effect.fn.Return<ApplyResult, ViewError | PlatformError | E, R | Requirements> {
       yield* fresh
       const f = files(root)
       let receipt = yield* state(plan)
-      // Joining running sessions is read-only: only an already-current plan may, and nothing is migrated under them.
-      const joining = options.join === true && receipt.current === plan.id
-      const live = joining ? yield* liveLeases(root) : yield* Effect.as(refuseLiveLeases(root, options.join === true ? CHANGED_UNDER_SESSION : undefined), 0)
+      const live = options.join === true ? yield* liveLeases(root) : yield* Effect.as(refuseLiveLeases(root), 0)
       yield* refuseInterrupted(root, "interrupted transaction; run recover")
+      // The legacy Pi changelog repair rewrites the owned file from the current view: only with no session running.
       if (live === 0) yield* migratePiChangelog(plan, receipt)
       yield* preflight(plan, receipt)
       const dir = generationDir(root, plan.id)
@@ -453,7 +455,8 @@ export const applyView = <E, R>(
         yield* unlink(f.journal)
       }))
       return { planId: plan.id, generation: dir, unchanged: false }
-    }))
+    })
+    return yield* (options.held === true ? body : withLock(root, body))
   }))
 
 /** Remove every owned entry recorded in `receipt` (tolerating already-missing ones). */
@@ -529,9 +532,11 @@ export const recoverView = (target: ViewTarget) =>
       yield* preflight(target, receipt)
       return { recovered: false }
     }
-    // Finishing or undoing a journal changes the view: never under a running session.
-    yield* refuseLiveLeases(root)
     const journal = yield* readMetadata(Journal, f.journal)
+    // Apply, native-settings and pointer steps are safe to finish beside running sessions: an uncommitted
+    // generation was never leased (a launch leases only after its apply commits, in the same lock hold) and
+    // sessions read only their own generation. An interrupted removal is finished only with none running.
+    if ("kind" in journal && journal.kind === "remove") yield* refuseLiveLeases(root)
     return yield* Effect.uninterruptible(Effect.gen(function*(): Effect.fn.Return<RecoverResult, ViewError | PlatformError, Requirements> {
       if ("kind" in journal && journal.kind === "native") {
         // Roll forward only from exactly the replaced or the replacement receipt, with text matching its hash.

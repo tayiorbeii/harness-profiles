@@ -68,13 +68,27 @@ describe("session leases", () => {
     expect((await run(removeView(p))).removed).toBe(true)
   })
 
-  test("joining is refused when it would change the selection", async () => {
-    const { f, root } = await applied()
+  test("a launch adds and switches to a changed plan beside running sessions; their generation stays intact", async () => {
+    const { f, p, root } = await applied()
     f.data.profiles.dev.add = []; f.save(); const q = await current(f)
     await run(withLease(root, Effect.void, () => Effect.promise(async () => {
-      expect(await failure(applyView(q, replan(f), { join: true }))).toMatch(/^VIEW_IN_USE: /)
+      expect(await failure(applyView(q, replan(f)))).toMatch(/^VIEW_IN_USE: /) // explicit apply still waits
+      expect((await run(applyView(q, replan(f), { join: true }))).unchanged).toBe(false)
+      expect(JSON.parse(fs.readFileSync(path.join(root, "receipt.json"), "utf8")).current).toBe(q.id)
+      expect(fs.existsSync(path.join(root, "generations", p.id, "skills", "alpha"))).toBe(true) // still serving the running session
+      expect((await run(applyView(p, replan(f, "dev").pipe(Effect.as(p)), { join: true }))).unchanged).toBe(false) // and back again
+      expect(await failure(removeView(q))).toMatch(/^VIEW_IN_USE: /) // nothing a session uses is removed
     })))
-    expect((await run(applyView(q, replan(f), { join: true }))).unchanged).toBe(false)
+  })
+
+  test("recover finishes launch steps beside running sessions, but an interrupted removal waits for them", async () => {
+    const { f, p, root } = await applied()
+    expect(crash("remove", f.file, "remove", path.join("skills", "alpha"), 76)).toBe(76)
+    const lease = path.join(root, "leases", "live.json")
+    fs.mkdirSync(path.dirname(lease), { recursive: true }); fs.writeFileSync(lease, JSON.stringify({ pid: process.pid, host: realHost.identity.host, token: "live" }))
+    expect(await failure(recoverView(p))).toMatch(/^VIEW_IN_USE: /)
+    fs.rmSync(lease)
+    expect(await run(recoverView(p))).toEqual({ recovered: true, committed: true })
   })
 
   test("the lease is released on failure and interruption; a failed admission registers nothing", async () => {
