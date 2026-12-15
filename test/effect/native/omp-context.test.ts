@@ -34,9 +34,16 @@ describe("OMP context", () => {
     }
     expect(describeOmpContext({ grants, mcpRequested: [], version: "19.4.1" }).version.status).toBe("tested")
     expect(refused({ grants, mcpRequested: ["docs"], version: "19.4.1" })).toBe("OMP_MCP_UNSUPPORTED")
-    expect(refused({ grants, mcpRequested: [], promptRequested: true, version: "19.4.1" })).toBe("OMP_PROMPT_UNSUPPORTED")
-    expect(refused({ grants, mcpRequested: [], promptRequested: false, version: "19.4.1" })).toBe("ready")
-    expect(describeOmpContext({ grants, mcpRequested: [], version: "19.4.1" }).limitations).toContainEqual(expect.stringContaining("Profile prompts are refused for OMP"))
+    // Profile prompt: one generation file after the filter; a forwarded prompt flag would replace it (OMP keeps the last).
+    const prompted = ompLaunchContribution(describeOmpContext({ grants, mcpRequested: [], version: "19.4.1" }), target, "Review first.")
+    if (Result.isFailure(prompted)) throw new Error(prompted.failure.message)
+    expect(prompted.success.args).toEqual(["--config", { generated: "hprof-omp.yml" }, "--skills=alpha,private-one", "--append-system-prompt", { generated: "hprof-profile-prompt.md" }])
+    expect(prompted.success.generated).toEqual([{ relative: "hprof-profile-prompt.md", content: "Review first." }])
+    const plain = ompLaunchContribution(describeOmpContext({ grants, mcpRequested: [], version: "19.4.1" }), target)
+    expect(Result.isSuccess(plain) && plain.success.generated).toEqual([])
+    const forwarded = validateForwarded("omp", ["--append-system-prompt", "x"])
+    expect(Result.isFailure(forwarded) && forwarded.failure.message).toContain("profile's prompt")
+    expect(Result.isFailure(validateForwarded("omp", ["--system-prompt", "x"]))).toBe(true)
     expect(refused({ grants: [...grants, { name: "alpha", id: "alpha2", path: "/other/alpha" }], mcpRequested: [], version: "19.4.1" })).toBe("OMP_GRANT_NAME_DUPLICATE")
   })
 
