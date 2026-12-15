@@ -63,7 +63,7 @@ describe("profile prompt manifest surface", () => {
       [{ text: "lone \ud800 surrogate" }, "well-formed Unicode"],
       [{ text: "x".repeat(60_001) }, "longer than 60000 characters"],
       [{ file: "relative/prompt.md" }, "machine-local absolute path"],
-      [{ omp: { text: MARKER } }, ""]
+      [{ hermes: { text: MARKER } }, ""]
     ]
     for (const [prompt, expected] of cases) {
       const message = issue(v2(prompt).data)
@@ -185,7 +185,7 @@ describe("profile prompt planning", () => {
     expect(edited.id).not.toBe(first.id)
   })
 
-  test("OMP: a shared prompt refuses the launch (typed); a prompt set only for other harnesses does not", async () => {
+  test("OMP: a shared prompt is delivered as a generation file; a prompt set only for other harnesses is not", async () => {
     const withOmp = (prompt: unknown) => {
       const f = v2(prompt)
       f.data.targets.omp = { executable: path.join(f.root, "no-such-omp"), env: [] }
@@ -193,13 +193,19 @@ describe("profile prompt planning", () => {
       return f
     }
     const shared = await plan(withOmp({ text: MARKER }).file, "omp")
-    expect(shared.launch).toMatchObject({ refused: { code: "OMP_PROMPT_UNSUPPORTED" } })
-    // Refused before reading: a missing shared prompt file still reports the OMP refusal.
-    const missingFile = await plan(withOmp({ file: "/nonexistent/hprof-prompt.md" }).file, "omp")
-    expect(missingFile.launch).toMatchObject({ refused: { code: "OMP_PROMPT_UNSUPPORTED" } })
+    expect(shared.prompt).toMatchObject({ origin: "shared", source: "inline", characters: MARKER.length })
+    expect(shared.prompt!.delivery).toContain("--append-system-prompt")
+    expect(shared.generated).toEqual([{ relative: "hprof-profile-prompt.md", content: MARKER }])
+    expect(shared.launch && "args" in shared.launch ? shared.launch.args.slice(-2) : shared.launch).toEqual(["--append-system-prompt", { generated: "hprof-profile-prompt.md" }])
+    expect(JSON.stringify(shared.prompt)).not.toContain("PROFILE-PROMPT-MARKER")
     const others = await plan(withOmp({ pi: { text: MARKER }, claude: { text: MARKER } }).file, "omp")
     expect(others.prompt).toBeUndefined()
-    expect(others.launch && "refused" in others.launch ? others.launch.refused.code : "launch").not.toBe("OMP_PROMPT_UNSUPPORTED")
+    expect(others.generated).toEqual([])
+    expect(others.launch && "args" in others.launch ? others.launch.args : others.launch).not.toContain("--append-system-prompt")
+    // prompt.omp replaces the shared value for OMP only.
+    const own = await plan(withOmp({ text: MARKER, omp: { text: "OMP only." } }).file, "omp")
+    expect(own.prompt).toMatchObject({ origin: "omp", characters: 9 })
+    expect(own.generated).toEqual([{ relative: "hprof-profile-prompt.md", content: "OMP only." }])
   })
 
   test("a file is read at plan time: BOM dropped, edits change the plan id, the path is reported", async () => {

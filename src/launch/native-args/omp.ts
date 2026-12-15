@@ -21,12 +21,14 @@ export const ompInventory: NativeArgInventory = {
     pass(["--model"], "one", "model choice"),
     pass(["--thinking"], "one", "thinking level"),
     pass(["--mode"], "one", "output mode"),
+    pass(["--session-id"], "one", "opens the session with this id, or starts one under it; the profile's skill filter and prompt apply to every launch"),
     pass(["--print", "-p"], "none", "non-interactive output"),
     pass(["--no-session"], "none", "ephemeral session"),
     pass(["--offline"], "none", "offline mode"),
     pass(["--no-ui"], "none", "UI"),
     pass(["--help", "-h"], "none", "informational"),
-    pass(["--version", "-v"], "none", "informational")
+    pass(["--version", "-v"], "none", "informational"),
+    { names: ["--append-system-prompt"], arity: "one", class: "refuse", reason: "OMP keeps only the last --append-system-prompt, so a forwarded one would replace the profile prompt; put the text in the profile's prompt" }
   ],
   subcommands: [{
     names: OMP_SUBCOMMANDS,
