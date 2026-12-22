@@ -101,13 +101,23 @@ describe("child environment policies", () => {
 describe("ordinary launch environment", () => {
   test("spawned launches follow the platform's environment key casing", () => {
     const f = fixture()
-    native(f, `console.log(JSON.stringify({ pane: process.env.HERDR_PANE_ID === "fixture-lower-pane" }));`)
+    native(f, `console.log(JSON.stringify({
+      upperPane: process.env.HERDR_PANE_ID === "fixture-lower-pane",
+      lowerPane: process.env.herdr_pane_id === "fixture-lower-pane",
+      upperPanePresent: Object.hasOwn(process.env, "HERDR_PANE_ID") || process.env.HERDR_PANE_ID !== undefined,
+      lowerPanePresent: Object.hasOwn(process.env, "herdr_pane_id") || process.env.herdr_pane_id !== undefined,
+      upperSession: Object.hasOwn(process.env, "HC_SESSION") || process.env.HC_SESSION !== undefined,
+      lowerSession: Object.hasOwn(process.env, "hc_session") || process.env.hc_session !== undefined
+    }));`)
     const run = fixtureCli(f)(["run", f.file, "dev", "pi", "strict", "--"], {
       herdr_pane_id: "fixture-lower-pane", hc_session: "fixture-lower-session"
     })
     const windows = process.platform === "win32"
     expect(run.status, run.stderr).toBe(0)
-    expect(JSON.parse(run.stdout)).toEqual({ pane: windows })
+    expect(JSON.parse(run.stdout)).toEqual({
+      upperPane: windows, lowerPane: windows, upperPanePresent: windows, lowerPanePresent: windows,
+      upperSession: false, lowerSession: false
+    })
     expect(withheldLines(run.stderr)).toEqual(windows ? [withheldLine("pi", "HC_SESSION")] : [])
     expect(run.stderr).not.toContain("fixture-lower-session")
   })
