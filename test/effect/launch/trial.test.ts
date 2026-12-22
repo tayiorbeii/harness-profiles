@@ -12,7 +12,7 @@ import { loadManifest } from "../../../src/domain/manifest.ts"
 import { FIXTURE_SERVER, NODE, PI_RELEASE, piUnavailableReason, readMarkers } from "../../fixtures/mcp/pi-rpc.ts"
 import { fixture } from "../domain/fixture.ts"
 import { layer, realFs } from "../views/helpers.ts"
-import { main, native, runSync } from "./helpers.ts"
+import { cliEnvironment, main, native, runSync } from "./helpers.ts"
 
 const NAMES = "import fs from 'node:fs';import path from 'node:path';const args=process.argv.slice(2);console.log(JSON.stringify({names:args.flatMap((a,i)=>a==='--skill'?[fs.readFileSync(path.join(args[i+1],'SKILL.md'),'utf8').match(/name: (.+)/)[1]]:[]),ephemeral:args.includes('--no-session'),args}));"
 
@@ -160,7 +160,7 @@ describe("trial cleanup containment", () => {
     portable.targets.pi = { env: [] }
     const portableFile = path.join(f.root, "portable.json"); fs.writeFileSync(portableFile, JSON.stringify(portable))
     const bindingsFile = path.join(f.root, "bindings.json"); fs.writeFileSync(bindingsFile, JSON.stringify(bindings))
-    const r = Bun.spawnSync([process.execPath, main, "--bindings", bindingsFile, "trial", portableFile, "dev", "authored", "draft", "--"], { env: { ...process.env, HPROF_HOST: "trial-host" }, stdout: "pipe", stderr: "pipe" })
+    const r = Bun.spawnSync([process.execPath, main, "--bindings", bindingsFile, "trial", portableFile, "dev", "authored", "draft", "--"], { env: cliEnvironment({ HPROF_HOST: "trial-host" }), stdout: "pipe", stderr: "pipe" })
     expect(r.stderr.toString()).toBe(""); expect(r.exitCode).toBe(0)
     expect(JSON.parse(r.stdout.toString()).names.sort()).toEqual(["alpha", "draft", "gamma"])
     expect(fs.readdirSync(path.join(f.data.stateRoot, "trials"))).toEqual([])
