@@ -32,6 +32,26 @@ const noSecrets = (text: string) => {
 }
 
 describe("hprof render hermes", () => {
+  test("a folder alias in another granted mount can make a declared skill name ambiguous", () => {
+    const w = fresh({ granted: ["alpha", "gamma"] })
+    const original = path.join(w.skills, "alpha")
+    const alpha = path.join(w.skills, "renamed")
+    fs.renameSync(original, alpha)
+    fs.mkdirSync(original)
+    fs.writeFileSync(path.join(original, "SKILL.md"), "---\nname: gamma\ndescription: another grant\n---\n")
+
+    const args = ["render", w.file, "dev", "hermes", "--target", w.hermes, "--json"]
+    const report = json(hprof(...args))
+    expect(report.grants).toMatchObject([
+      { name: "alpha", afterApply: "ambiguous-external", detail: expect.stringContaining("multiple granted mount roots") },
+      { name: "gamma", afterApply: "listed" }
+    ])
+
+    fs.symlinkSync(alpha, path.join(w.hermes, "skills", "alpha"), "junction")
+    const local = json(hprof(...args))
+    expect(local.grants[0]).toMatchObject({ name: "alpha", afterApply: "listed" })
+  })
+
   test("desired single-skill mounts, grant effects, semantic diff, negative controls and redaction", () => {
     const w = fresh()
     const r = json(hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--json"))
@@ -301,6 +321,12 @@ describe("hprof render hermes", () => {
       fs.writeFileSync(config, `${directive}!!binary YQ==: first\n"bytes:YQ==": second\n${mount}`)
       const distinct = json(hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--json"))
       expect(distinct.diff.changed).toBe(false)
+      for (const scalar of ["YQ", "YQ=", '"é"']) {
+        fs.writeFileSync(config, `${directive}marker: !!binary ${scalar}\n${mount}`)
+        expect(code(hprof("render", w.file, "dev", "hermes", "--target", w.hermes))).toBe("RENDER_TARGET_CONFIG_INVALID")
+      }
+      fs.writeFileSync(config, `${directive}marker: !!binary "Y!Q= ="\n${mount}`)
+      expect(json(hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--json")).diff.changed).toBe(false)
     }
   })
 
@@ -394,6 +420,13 @@ describe("hprof render hermes", () => {
     fs.writeFileSync(config, "%YAML 1.2\n---\nskills:\n  disabled: [010, 0o10]\n  platform_disabled:\n    telegram: [010, 0o10]\n")
     const disabled = json(hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--json"))
     expect(disabled.grants[0]).toMatchObject({ afterApply: "disabled", disabledOnPlatforms: ["telegram"] })
+    fs.writeFileSync(config, "%YAML 1.2\n---\nskills:\n  disabled: [010]\n  platform_disabled:\n    telegram: [0o10]\n    discord: []\n")
+    const effective = json(hprof("render", w.file, "dev", "hermes", "--target", w.hermes, "--json"))
+    const { afterApply, disabledOnPlatforms, detail } = effective.grants[0]
+    expect(afterApply).toBe("unresolved-disabled")
+    expect(disabledOnPlatforms).toEqual(["telegram"])
+    expect(detail).toContain("on telegram")
+    expect(detail).not.toContain("discord")
   })
 
   test.skipIf(process.platform === "win32")("the pure loader preserves a terminal colon in a flow-list path", () => {

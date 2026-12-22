@@ -68,6 +68,7 @@ class HermesTimestamp {
 const YAML_FLOAT_TAG = "tag:yaml.org,2002:float"
 const YAML_INT_TAG = "tag:yaml.org,2002:int"
 const YAML_TIMESTAMP_TAG = "tag:yaml.org,2002:timestamp"
+const YAML_BINARY_TAG = "tag:yaml.org,2002:binary"
 const REJECTED_NUMERIC_TAG = Symbol("rejected Hermes numeric tag")
 
 const asciiDecimalDigits = (source: string): string => source.replace(/[\p{Decimal_Number}]/gu, (digit) => {
@@ -159,6 +160,25 @@ const yamlKeyValue = (value: unknown): unknown => {
   return value
 }
 
+const hermesBinary = (source: string): Uint8Array => {
+  // ruamel uses Python's permissive base64 decoder on ASCII, but still
+  // rejects a final incomplete group when its padding is missing.
+  if (/[^\x00-\x7f]/.test(source)) throw new Error("invalid Hermes binary tag")
+  const digits: string[] = []
+  let padding = 0
+  for (const character of source) {
+    if (/[A-Za-z0-9+/]/.test(character)) {
+      digits.push(character)
+      padding = 0
+    } else if (character === "=") {
+      const remainder = digits.length % 4
+      if (remainder >= 2 && ++padding === 4 - remainder) return Buffer.from(digits.join(""), "base64")
+    }
+  }
+  if (digits.length % 4 !== 0) throw new Error("invalid Hermes binary padding")
+  return Buffer.from(digits.join(""), "base64")
+}
+
 const HERMES_YAML_OPTIONS: NonNullable<Parameters<typeof parseDocument>[1]> = {
   version: "1.1", logLevel: "silent", merge: true, uniqueKeys: false,
   customTags: (tags) => {
@@ -199,9 +219,15 @@ const HERMES_YAML_OPTIONS: NonNullable<Parameters<typeof parseDocument>[1]> = {
       resolve: (source) => new HermesTimestamp(hermesTimestampText(source.replace(/\n$/, ""))),
       stringify: (node) => hermesScalarText(node.value) ?? node.source ?? ""
     }
+    const binary: ScalarTag = {
+      tag: YAML_BINARY_TAG, default: false,
+      identify: (value) => value instanceof Uint8Array,
+      resolve: hermesBinary,
+      stringify: (node) => node.value instanceof Uint8Array ? Buffer.from(node.value).toString("base64") : ""
+    }
     return [
-      ...tags.filter((tag) => typeof tag === "string" || ![YAML_INT_TAG, YAML_FLOAT_TAG, YAML_TIMESTAMP_TAG].includes(tag.tag)),
-      integer, float, { ...integer, default: false }, { ...float, default: false }, boolean, timestamp, { ...timestamp, default: false }
+      ...tags.filter((tag) => typeof tag === "string" || ![YAML_INT_TAG, YAML_FLOAT_TAG, YAML_TIMESTAMP_TAG, YAML_BINARY_TAG].includes(tag.tag)),
+      integer, float, { ...integer, default: false }, { ...float, default: false }, boolean, timestamp, { ...timestamp, default: false }, binary
     ]
   }
 }
@@ -597,21 +623,22 @@ const scanMount = Effect.fnUntraced(function*(raw: string, resolved: string) {
   const single = skills.length === 1 && skills[0]?.path === resolved
   const kind = single ? "single-skill" : skills.length > 0 ? "store" : incomplete ? "unresolved" : "empty"
   const exposure: ExternalDirFact = { raw, resolved, kind, names: skills.map((s) => s.name), ...(incomplete ? { incomplete: true } : {}) }
-  return { rootName, exposure }
+  return { rootName, exposure, skills }
 })
 
 interface HermesGrant extends GrantedSkill {
   readonly exposure: ExternalDirFact
+  readonly skills: ReadonlyArray<DiscoveredSkill>
 }
 
 /** Check what each proposed mount would add to Hermes's own catalog. */
 export const inspectHermesGrants = (grants: ReadonlyArray<GrantedSkill>) =>
   Effect.forEach(grants, (skill) => Effect.gen(function*() {
-    const { rootName, exposure } = yield* scanMount(skill.path, skill.path)
+    const { rootName, exposure, skills } = yield* scanMount(skill.path, skill.path)
     if (typeof rootName !== "string") {
       return yield* renderError("RENDER_UNREPRESENTABLE", `skill ${skill.id}: Hermes cannot read a catalog name from the canonical bundle`)
     }
-    return { ...skill, name: rootName, exposure } satisfies HermesGrant
+    return { ...skill, name: rootName, exposure, skills } satisfies HermesGrant
   }))
 
 
@@ -751,18 +778,17 @@ const configList = (value: unknown): ReadonlyArray<unknown> => {
     return hermesScalarText(entry) ?? entry
   })
 }
-const disableNames = (value: unknown) => {
+const disableNames = (value: unknown): readonly [Set<string>, Set<string>] => {
   const entries = configList(value)
   const isList = Array.isArray(value)
   const forLoader = (backend: 0 | 1) => new Set(entries.flatMap((entry) =>
     loaderText(entry instanceof HermesLoaderDependent ? entry.values[backend] : entry, isList) ?? []))
-  const legacy = forLoader(0)
-  const pure = forLoader(1)
-  return {
-    known: [...legacy].filter((name) => pure.has(name)),
-    unresolved: [...legacy].filter((name) => !pure.has(name)).concat([...pure].filter((name) => !legacy.has(name)))
-  }
+  return [forLoader(0), forLoader(1)]
 }
+const compareDisableNames = ([legacy, pure]: readonly [Set<string>, Set<string>]) => ({
+  known: [...legacy].filter((name) => pure.has(name)),
+  unresolved: [...legacy].filter((name) => !pure.has(name)).concat([...pure].filter((name) => !legacy.has(name)))
+})
 
 const mountSets = (entries: ReadonlyArray<ExternalDirFact>) => {
   const rootsFor = (backend: 0 | 1) => new Set(entries.flatMap(({ resolved, loaderMounts }) => {
@@ -874,12 +900,23 @@ export const inspectHermesTarget = Effect.fnUntraced(function*(target: string) {
 
   const platformDisabled: Record<string, ReadonlyArray<string>> = {}
   const unresolvedPlatformDisabled: Record<string, ReadonlyArray<string>> = {}
+  const globalNames = disableNames(skillsCfg.disabled)
+  const disabled = compareDisableNames(globalNames)
+  const globallyDisabled = new Set(disabled.known)
   const pd = skillsCfg.platform_disabled
   if (pd && typeof pd === "object" && !Array.isArray(pd)) {
     for (const [platform, list] of Object.entries(pd as Record<string, unknown>)) {
-      const { known, unresolved } = disableNames(list)
-      platformDisabled[safeKey(platform)] = known
-      unresolvedPlatformDisabled[safeKey(platform)] = unresolved
+      const specific = disableNames(list)
+      const [legacy, pure] = specific
+      const effective = compareDisableNames([
+        new Set([...globalNames[0], ...legacy]),
+        new Set([...globalNames[1], ...pure])
+      ])
+      // Record explicit platform restrictions, including ones that become
+      // definite only when combined with a backend's global disable list.
+      platformDisabled[safeKey(platform)] = effective.known.filter((name) =>
+        !globallyDisabled.has(name) || (legacy.has(name) && pure.has(name)))
+      unresolvedPlatformDisabled[safeKey(platform)] = effective.unresolved.filter((name) => legacy.has(name) || pure.has(name))
     }
   }
   const otherSkillKeys = Object.entries(skillsCfg)
@@ -916,7 +953,6 @@ export const inspectHermesTarget = Effect.fnUntraced(function*(target: string) {
   const sensitive = [".env", "SOUL.md", "memories", "auth.json", "sessions"]
   const sensitiveFiles: Array<string> = []
   for (const name of sensitive) if (yield* exists(fs, path.join(home, name))) sensitiveFiles.push(name)
-  const disabled = disableNames(skillsCfg.disabled)
 
   return {
     target: home,
@@ -1015,7 +1051,7 @@ export const hermesRuntime = Effect.fnUntraced(function*(runtime: string | undef
 // Render + diff (pure)
 // ---------------------------------------------------------------------------------------------
 
-export type GrantEffect = "listed" | "shadowed-by-local" | "shadowed-by-create-dir" | "unresolved-config" | "unresolved-local" | "unresolved-create-dir" | "unresolved-disabled" | "disabled" | "disabled-on-platform"
+export type GrantEffect = "listed" | "ambiguous-external" | "shadowed-by-local" | "shadowed-by-create-dir" | "unresolved-config" | "unresolved-local" | "unresolved-create-dir" | "unresolved-disabled" | "disabled" | "disabled-on-platform"
 
 export interface HermesRender {
   readonly harness: "hermes"
@@ -1091,6 +1127,16 @@ export const renderHermes = (input: {
   const createSkills = facts.createDir?.skills ?? []
   const disabled = new Set(facts.disabled)
   const unresolvedDisabled = new Set(facts.unresolvedDisabled)
+  const externalOwners = new Map<string, Set<string>>()
+  for (const root of granted) {
+    for (const { aliases } of root.skills) {
+      for (const alias of aliases) {
+        const owners = externalOwners.get(alias) ?? new Set<string>()
+        owners.add(root.path)
+        externalOwners.set(alias, owners)
+      }
+    }
+  }
   const grants = [...granted].sort((a, b) => a.id.localeCompare(b.id)).map((skill) => {
     const grant = { id: skill.id, name: skill.name, path: skill.path }
     if (facts.configMayRecover) return { ...grant, mountedNow: null, afterApply: "unresolved-config" as const }
@@ -1118,6 +1164,8 @@ export const renderHermes = (input: {
       ? "shadowed-by-create-dir"
       : localClaims.length === 0 && (facts.createDir?.status === "unresolved" || facts.createDir?.incomplete)
       ? "unresolved-create-dir"
+      : localClaims.length === 0 && createClaims.length === 0 && (externalOwners.get(skill.name)?.size ?? 0) > 1
+      ? "ambiguous-external"
       : !essential && platforms.length > 0
       ? "disabled-on-platform"
       : "listed"
@@ -1129,6 +1177,8 @@ export const renderHermes = (input: {
       ? "the local skills scan was incomplete, so a local shadow cannot be ruled out"
       : afterApply === "unresolved-create-dir"
       ? "skills.create_dir could not be fully inspected, so a higher-tier shadow cannot be ruled out"
+      : afterApply === "ambiguous-external"
+      ? `multiple granted mount roots claim ${skill.name} by name or alias. Hermes omits this grant because its relative load path is also shared`
       : afterApply === "unresolved-disabled"
       ? "the native YAML loader determines whether skills.disabled hides this skill"
       : afterApply === "disabled"
@@ -1139,11 +1189,11 @@ export const renderHermes = (input: {
       : undefined
     const platformDetail = platforms.length > 0
       ? essential
-        ? `skills.platform_disabled prevents skill_view from opening ${skill.name} on ${platforms.join(", ")}`
-        : `skills.platform_disabled hides ${skill.name} on ${platforms.join(", ")} (only when Hermes runs on that platform)`
+        ? `the effective disable settings prevent skill_view from opening ${skill.name} on ${platforms.join(", ")}`
+        : `the effective disable settings hide ${skill.name} on ${platforms.join(", ")}`
       : undefined
     const unresolvedPlatformDetail = unresolvedPlatforms.length > 0
-      ? `the native YAML loader determines whether skills.platform_disabled restricts ${skill.name} on ${unresolvedPlatforms.join(", ")}`
+      ? `the native YAML loader determines whether the effective disable settings restrict ${skill.name} on ${unresolvedPlatforms.join(", ")}`
       : undefined
     const detail = [effectDetail, loadDetail, platformDetail, unresolvedPlatformDetail].filter(Boolean).join(". ")
     const mountedNow = current.has(skill.path) ? true : possibleCurrent.has(skill.path) ? null : false
@@ -1219,7 +1269,7 @@ export const renderHermes = (input: {
       "Hermes re-reads skills.external_dirs when config.yaml's mtime changes, per process; a long-running gateway may need its own reload.",
       "Curator: it scans the profile's local skills and skips granted external mounts (tools/skill_usage.py:219-241).",
       "skills.create_dir exists in Hermes 1.0.4: it is where agent-written skills are created, and its skills outrank external mounts; when unset (or equal to the local skills dir) agent-written skills go to the profile's local skills/.",
-      "Not predicted: a trusted project tier (<git root>/.hermes/skills or .agents/skills for a cwd in skills.trusted_project_dirs) outranks everything and depends on the session's cwd; two different skills with the same name in the same tier (for example a grant and a whole-store mount) are ambiguous and Hermes lists neither by that name; skills.disabled / platform_disabled given as a JSON-array string are parsed as lists by Hermes but read here as one name; skills whose `platforms:`, `environments:` or `requires_apps:` frontmatter does not match the host are hidden by Hermes.",
+      "Not predicted: a trusted project tier (<git root>/.hermes/skills or .agents/skills for a cwd in skills.trusted_project_dirs) outranks everything and depends on the session's cwd; alias collisions within a single mount or a higher tier; skills.disabled / platform_disabled given as a JSON-array string are parsed as lists by Hermes but read here as one name; skills whose `platforms:`, `environments:` or `requires_apps:` frontmatter does not match the host are hidden by Hermes.",
       ...(qualified ? [] : [`semantics qualified against Hermes ${HERMES_QUALIFIED_VERSION}; target runtime version ${input.runtime.version ?? "unknown"} is unqualified`]),
       ...(input.mode === "describe" ? ["describe mode: report only; the fragment is informational"] : [])
     ]

@@ -43,7 +43,7 @@ What the render produces:
   export is independent: no hprof state paths are used (Option A). The renderer refuses a canonical
   grant when Hermes cannot derive a catalog name from its skill header.
 - **Per grant:** whether it is mounted now, and its effect after applying the fragment: `listed`,
-  `shadowed-by-local`, `shadowed-by-create-dir`, `unresolved-config`, `unresolved-local`, `unresolved-create-dir`, `unresolved-disabled`, `disabled` or
+  `shadowed-by-local`, `shadowed-by-create-dir`, `ambiguous-external`, `unresolved-config`, `unresolved-local`, `unresolved-create-dir`, `unresolved-disabled`, `disabled` or
   `disabled-on-platform`.
 - **Diff:** add, remove and keep for each `external_dirs` entry, classified as single-skill,
   store, missing, unresolved, env-reference or local. Incomplete scans report unknown exposure
@@ -58,7 +58,7 @@ What the render produces:
 - **Not strict, with reasons:** local, bundled, hub and agent skills always load, and `disabled` is
   not an allowlist.
 - **Curator:** external single-skill mounts are outside its scan.
-- **Not predicted (stated in the output notes):** the project tier, same-tier name collisions,
+- **Not predicted (stated in the output notes):** the project tier, alias collisions within a single mount or a higher tier,
   list-valued keys given as JSON-array strings, and frontmatter `platforms:`/`environments:`/
   `requires_apps:` visibility gates.
 
