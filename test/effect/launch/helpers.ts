@@ -6,6 +6,16 @@ import { repo } from "../views/helpers.ts"
 
 export const main = path.join(repo, "src/main.ts")
 
+/** Carry only runner paths into fake CLI processes. Tests can supply synthetic launch inputs. */
+export const cliEnvironment = (extra: Readonly<Record<string, string>> = {}) => {
+  const env: Record<string, string> = {}
+  for (const name of ["PATH", "HOME", "USERPROFILE", "SystemRoot", "ComSpec", "PATHEXT", "TEMP", "TMP", "TMPDIR"]) {
+    const value = process.env[name]
+    if (value !== undefined) env[name] = value
+  }
+  return { ...env, ...extra }
+}
+
 /** Bind `agent` to `bun <root>/native.mjs` running `body`. */
 export const native = (f: Fixture, body: string, agent = "pi") => {
   const script = path.join(f.root, `native-${agent}.mjs`)
@@ -17,7 +27,7 @@ export const native = (f: Fixture, body: string, agent = "pi") => {
 
 /** `hprof ...` with piped stdio; `waitFor` resolves when stdout contains `text`. */
 export const start = (args: ReadonlyArray<string>, command: ReadonlyArray<string> = [process.execPath, main]) => {
-  const child = Bun.spawn([...command, ...args], { stdin: "pipe", stdout: "pipe", stderr: "pipe" })
+  const child = Bun.spawn([...command, ...args], { env: cliEnvironment(), stdin: "pipe", stdout: "pipe", stderr: "pipe" })
   let stdout = ""
   let stderr = ""
   const waiters: Array<[string, () => void]> = []
@@ -48,7 +58,9 @@ export const start = (args: ReadonlyArray<string>, command: ReadonlyArray<string
   }
 }
 
-export const runSync = (args: ReadonlyArray<string>, options: { cwd?: string } = {}) => {
-  const r = Bun.spawnSync([process.execPath, main, ...args], { ...(options.cwd ? { cwd: options.cwd } : {}), stdout: "pipe", stderr: "pipe" })
+export const runSync = (args: ReadonlyArray<string>, options: { cwd?: string; env?: Readonly<Record<string, string>> } = {}) => {
+  const r = Bun.spawnSync([process.execPath, main, ...args], {
+    ...(options.cwd === undefined ? {} : { cwd: options.cwd }), env: cliEnvironment(options.env), stdout: "pipe", stderr: "pipe"
+  })
   return { status: r.exitCode, signal: r.signalCode ?? null, stdout: r.stdout.toString(), stderr: r.stderr.toString() }
 }

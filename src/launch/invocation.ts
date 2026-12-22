@@ -61,6 +61,11 @@ export interface LaunchPlan {
 
 // Claude's macOS Keychain account is selected by USER, independently of its config root.
 const PLATFORM_NAMES = ["PATH", "Path", "HOME", "USER", "USERPROFILE", "SystemRoot", "SYSTEMROOT", "ComSpec", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR", "TERM", "COLORTERM", "LANG", "LC_ALL", "NO_COLOR"]
+const PANE_NAMES = ["TMUX_PANE", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID", "HC_TERMINAL_ID"]
+const WATCHED_NAMES = [
+  "HC_SCOPE", "HC_SESSION", "HC_TERMINAL_SOCKET", "HERDR_BIN_PATH", "HERDR_SESSION",
+  "HERDR_SOCKET_PATH", "MOSHI_SOCKET_PATH", "TMUX", "XDG_RUNTIME_DIR"
+]
 
 const inheritedNames = (plan: LaunchPlan): ReadonlyArray<string> => {
   const names = plan.environment.inheritedNames
@@ -69,14 +74,16 @@ const inheritedNames = (plan: LaunchPlan): ReadonlyArray<string> => {
 const rootVariable = (plan: LaunchPlan): string | null =>
   typeof plan.environment.rootVariable === "string" ? plan.environment.rootVariable : null
 
-/** Minimal platform names + explicitly declared names, then fixed controls. Values never leave this map. */
+/** Platform names, ordinary pane context and explicit declarations, then fixed controls. */
 export const childEnvironment = (
   plan: LaunchPlan,
   source: Readonly<Record<string, string | undefined>>,
-  contribution: LaunchContribution = defaultContribution
+  contribution: LaunchContribution = defaultContribution,
+  policy: "base" | "ordinary" = "base"
 ): Record<string, string> => {
   const env: Record<string, string> = {}
-  for (const name of [...PLATFORM_NAMES, ...inheritedNames(plan), ...contribution.envNames]) {
+  const paneNames = policy === "ordinary" ? PANE_NAMES : []
+  for (const name of [...PLATFORM_NAMES, ...paneNames, ...inheritedNames(plan), ...contribution.envNames]) {
     const value = source[name]
     if (value !== undefined) env[name] = value
   }
@@ -92,6 +99,12 @@ export const childEnvironment = (
   }
   return env
 }
+
+/** Known integration names withheld from the final ordinary child environment. */
+export const withheldEnvironmentNames = (
+  source: Readonly<Record<string, string | undefined>>,
+  selected: Readonly<Record<string, string>>
+): ReadonlyArray<string> => WATCHED_NAMES.filter((name) => source[name] !== undefined && !Object.hasOwn(selected, name)).sort()
 
 /** Forwarded arguments against the harness's native argument inventory (native-args/). */
 export const validateForwarded = (agent: AgentId, args: ReadonlyArray<string>): Result.Result<void, LaunchError> => {

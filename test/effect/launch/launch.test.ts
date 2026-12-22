@@ -5,13 +5,191 @@ import { Effect, Exit, Fiber, Layer } from "effect"
 import { BunServices } from "@effect/platform-bun"
 import * as fs from "node:fs"
 import * as path from "node:path"
-import { childEnvironment, defaultContribution, type LaunchContribution } from "../../../src/launch/invocation.ts"
+import { childEnvironment, defaultContribution, type LaunchContribution, type LaunchPlan, withheldEnvironmentNames } from "../../../src/launch/invocation.ts"
 import { FORWARDED_SIGNALS, launchProfile } from "../../../src/launch/lifetime.ts"
 import { fixture } from "../domain/fixture.ts"
 import { crash, current, layer, realFs, replan } from "../views/helpers.ts"
 import { native, runSync, start } from "./helpers.ts"
 
 const OBSERVE = `console.log(JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),root:process.env.PI_CODING_AGENT_DIR,keys:Object.keys(process.env)}));`
+
+const paneEnvironment = {
+  TMUX_PANE: "fixture-pane-tmux",
+  HERDR_ENV: "fixture-managed",
+  HERDR_PANE_ID: "fixture-pane-herdr",
+  HERDR_TAB_ID: "fixture-tab",
+  HERDR_WORKSPACE_ID: "fixture-workspace",
+  HC_TERMINAL_ID: "fixture-terminal"
+}
+const endpoints = { HC_TERMINAL_SOCKET: "fixture-core-endpoint", MOSHI_SOCKET_PATH: "fixture-moshi-endpoint" }
+const controls = { HC_SCOPE: "fixture-scope", TMUX: "fixture-tmux-endpoint" }
+const unrelated = {
+  OPENAI_API_KEY: "fixture-provider",
+  HTTPS_PROXY: "fixture-proxy",
+  DISPLAY: "fixture-desktop",
+  SSH_AUTH_SOCK: "fixture-signing",
+  MOSHI_CLIENT: "fixture-plugin",
+  HERDR_PANE_ID_EXTRA: "fixture-similar-prefix"
+}
+const ambient = { ...paneEnvironment, ...endpoints, ...controls, ...unrelated }
+const endpointNames = Object.keys(endpoints)
+const missingOptIn = "XDG_RUNTIME_DIR"
+
+const observedNames = { ...ambient, [missingOptIn]: "fixture-missing", PI_CONFIG_FILES: "fixture-unexpected-config" }
+const observeEnvironment = `Object.entries(${JSON.stringify(observedNames)}).map(([name, value]) => {
+  const actual = process.env[name]; return { present: actual !== undefined, matches: actual === value };
+})`
+const expectedObservation = (delivered: Readonly<Record<string, string>>, qualifying = false) =>
+  Object.keys(observedNames).map((name) => {
+    const matches = Object.hasOwn(delivered, name)
+    return { present: matches || (qualifying && name === "PI_CONFIG_FILES"), matches }
+  })
+
+const withheldLines = (stderr: string) => stderr.split(/\r?\n/).filter((line) => line.includes("LAUNCH_ENV_WITHHELD"))
+const withheldLine = (agent: string, names: string) =>
+  `hprof: note[LAUNCH_ENV_WITHHELD]: withheld ${names}. To pass needed names, list them in targets.${agent}.env.`
+const expectNoAmbientValues = (output: string) => {
+  for (const value of Object.values(ambient)) expect(output).not.toContain(value)
+}
+const fixtureCli = (f: ReturnType<typeof fixture>) => {
+  const env = { HOME: f.root, USERPROFILE: f.root, TMPDIR: f.root, TMP: f.root, TEMP: f.root, PATH: f.root, HPROF_CONFIG: path.join(f.root, "registered.json") }
+  return (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
+    runSync(args, { cwd: f.data.profiles.dev.cwd, env: { ...env, ...extra } })
+}
+
+describe("child environment policies", () => {
+  const platform = {
+    PATH: "upper-path", Path: "title-path", HOME: "home", USER: "user", USERPROFILE: "profile-home",
+    SystemRoot: "title-system", SYSTEMROOT: "upper-system", ComSpec: "title-shell", COMSPEC: "upper-shell",
+    PATHEXT: "extensions", TEMP: "temp", TMP: "tmp", TMPDIR: "tmpdir", TERM: "term", COLORTERM: "color-term",
+    LANG: "language", LC_ALL: "locale", NO_COLOR: ""
+  }
+  const plan: LaunchPlan = {
+    agent: "pi", executable: "pi", prefixArgs: [], cwd: "work", privateRoot: "private-root", selected: [],
+    environment: { rootVariable: "PI_CODING_AGENT_DIR", inheritedNames: [] }
+  }
+  const fixed = { PI_CODING_AGENT_DIR: "private-root", PI_OFFLINE: "1", PI_TELEMETRY: "0" }
+
+  test("T3 file-only and real-session shapes retain the base selector", () => {
+    const source = { ...platform, ...paneEnvironment, ...unrelated, FIXTURE_CONTRIBUTION: "contribution" }
+    expect(childEnvironment(plan, source)).toEqual({ ...platform, ...fixed })
+    const session = { ...plan, environment: { ...plan.environment, inheritedNames: ["HC_TERMINAL_ID"] } }
+    const contribution = { ...defaultContribution, envNames: ["FIXTURE_CONTRIBUTION"] }
+    expect(childEnvironment(session, source, contribution)).toEqual({
+      ...platform, HC_TERMINAL_ID: "fixture-terminal", FIXTURE_CONTRIBUTION: "contribution", ...fixed
+    })
+  })
+
+  test("ordinary lookup preserves empty values, honors literals and reports only missing watched keys", () => {
+    const source = { ...ambient, HERDR_ENV: "", HC_SESSION: "", hc_session: "different-case", herdr_pane_id: "different-case" }
+    const declared = { ...plan, environment: { ...plan.environment, inheritedNames: ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_TERMINAL_SOCKET", missingOptIn] } }
+    const contribution = {
+      ...defaultContribution,
+      envNames: ["HC_TERMINAL_SOCKET"],
+      env: { TMUX_PANE: "literal-pane", MOSHI_SOCKET_PATH: "", PI_CODING_AGENT_DIR: "ignored", PI_OFFLINE: "0", PI_TELEMETRY: "1" }
+    }
+    const selected = childEnvironment(declared, source, contribution, "ordinary")
+    expect(selected).toEqual({
+      ...paneEnvironment, HERDR_ENV: "", TMUX_PANE: "literal-pane", HC_TERMINAL_SOCKET: "fixture-core-endpoint", MOSHI_SOCKET_PATH: "", ...fixed
+    })
+    expect(withheldEnvironmentNames(source, selected)).toEqual(["HC_SCOPE", "HC_SESSION", "TMUX"])
+    expect(childEnvironment(plan, { herdr_pane_id: "different-case" }, defaultContribution, "ordinary")).toEqual(fixed)
+    expect(withheldEnvironmentNames({ hc_session: "different-case" }, selected)).toEqual([])
+  })
+})
+
+describe("ordinary launch environment", () => {
+  test("registered OMP names and aliases share pane context and endpoint grants with qualification and hooks", () => {
+    const f = fixture()
+    const receipt = path.join(f.root, "qualification.json")
+    const hook = path.join(f.root, "hook.mjs")
+    f.write("hook.mjs", `console.log(JSON.stringify(${observeEnvironment}));`)
+    f.data.version = 2
+    f.data.base = ["alpha"]
+    f.data.profiles.dev.add = []
+    f.data.profiles.dev.aliases = ["fixture-alias"]
+    native(f, `
+      import { existsSync, readFileSync, writeFileSync } from "node:fs";
+      import { spawnSync } from "node:child_process";
+      import path from "node:path";
+      const args = process.argv.slice(2);
+      if (args[0] === "--version") {
+        console.log("19.6.1");
+      } else if (args[0] === "skill" && args[1] === "list" && args.at(-1) === "--json") {
+        const config = process.env.PI_CONFIG_FILES;
+        const overlay = Boolean(config && path.basename(config) === "overlay.yml" &&
+          path.basename(path.dirname(config)).startsWith("hprof-omp-qualify-") &&
+          readFileSync(config, "utf8").includes('includeSkills:\\n    - "alpha"'));
+        writeFileSync(${JSON.stringify(receipt)}, JSON.stringify({ env: ${observeEnvironment}, overlay }));
+        console.log(JSON.stringify({ skills: [{ name: "alpha", baseDir: ${JSON.stringify(path.join(f.root, "authored", "alpha"))} }] }));
+      } else {
+        const flag = args.indexOf("--config");
+        const config = args[flag + 1];
+        const generated = flag >= 0 && path.basename(config) === "hprof-omp.yml" && existsSync(config) ? readFileSync(config, "utf8") : "";
+        const overlay = generated.includes("customDirectories:") && !generated.includes("includeSkills:");
+        const hook = spawnSync(process.execPath, [${JSON.stringify(hook)}], { encoding: "utf8" });
+        if (hook.status !== 0) process.exit(51);
+        console.log(JSON.stringify({ env: JSON.parse(hook.stdout), overlay }));
+      }
+    `, "omp")
+    const cli = fixtureCli(f)
+    const registration = cli(["register", f.file, "--json"])
+    expect(registration.status, registration.stderr).toBe(0)
+    const apply = cli(["register", f.file, "--apply", "--expect", JSON.parse(registration.stdout).previewId])
+    expect(apply.status, apply.stderr).toBe(0)
+
+    const check = (name: string, source: Readonly<Record<string, string>>, delivered: Readonly<Record<string, string>>, notices: string[]) => {
+      fs.rmSync(receipt, { force: true })
+      const run = cli([name, "omp"], source)
+      expect(run.status, run.stderr).toBe(0)
+      expect(JSON.parse(fs.readFileSync(receipt, "utf8"))).toEqual({ env: expectedObservation(delivered, true), overlay: true })
+      expect(JSON.parse(run.stdout)).toEqual({ env: expectedObservation(delivered), overlay: true })
+      expect(run.stderr).toContain("CURATION_LIMITED")
+      expect(withheldLines(run.stderr)).toEqual(notices)
+      expectNoAmbientValues(run.stdout + run.stderr)
+      for (const name of Object.keys(unrelated)) expect(run.stdout + run.stderr).not.toContain(name)
+    }
+    check("dev", ambient, paneEnvironment, [withheldLine("omp", "HC_SCOPE, HC_TERMINAL_SOCKET, MOSHI_SOCKET_PATH, TMUX")])
+    f.data.targets.omp.env = [...endpointNames, missingOptIn]; f.save()
+    const granted = { ...paneEnvironment, ...endpoints }
+    check("fixture-alias", ambient, granted, [withheldLine("omp", "HC_SCOPE, TMUX")])
+    check("fixture-alias", granted, granted, [])
+
+    for (const format of [[], ["--json"]]) {
+      const args = ["plan", f.file, "dev", "omp", "degraded", ...format]
+      const quiet = cli(args)
+      const active = cli(args, ambient)
+      expect(quiet.status, quiet.stderr).toBe(0)
+      expect(active).toEqual(quiet)
+      const id = format.length === 0 ? /^plan id ([a-f0-9]{64})$/m.exec(active.stdout)?.[1] : JSON.parse(active.stdout).id
+      expect(id).toMatch(/^[a-f0-9]{64}$/)
+      expectNoAmbientValues(active.stdout + active.stderr)
+      expect(withheldLines(active.stderr)).toEqual([])
+      for (const name of [...Object.keys(paneEnvironment), ...Object.keys(controls), ...Object.keys(unrelated)]) {
+        // A watched key like TMUX can occur as a substring elsewhere in a plan.
+        expect(active.stdout + active.stderr).not.toMatch(new RegExp(`\\b${name}\\b`))
+      }
+    }
+  })
+
+  test("explicit v1 Pi run carries pane context and retains fixed controls", () => {
+    const f = fixture()
+    native(f, `console.log(JSON.stringify({ env: ${observeEnvironment}, root: process.env.PI_CODING_AGENT_DIR, offline: process.env.PI_OFFLINE, telemetry: process.env.PI_TELEMETRY }));`)
+    f.data.targets.pi.env = [missingOptIn]; f.save()
+    const cli = fixtureCli(f)
+    const plan = cli(["plan", f.file, "dev", "pi", "strict", "--json"])
+    expect(plan.status, plan.stderr).toBe(0)
+    const run = cli(["run", f.file, "dev", "pi", "strict", "--"], {
+      ...paneEnvironment, ...unrelated, HC_TERMINAL_SOCKET: endpoints.HC_TERMINAL_SOCKET, PI_OFFLINE: "0", PI_TELEMETRY: "1"
+    })
+    expect(run.status, run.stderr).toBe(0)
+    expect(JSON.parse(run.stdout)).toEqual({
+      env: expectedObservation(paneEnvironment), root: JSON.parse(plan.stdout).privateRoot, offline: "1", telemetry: "0"
+    })
+    expect(run.stderr.trim()).toBe(withheldLine("pi", "HC_TERMINAL_SOCKET"))
+    expectNoAmbientValues(run.stdout + run.stderr)
+  })
+})
 
 describe("run", () => {
   test("forwards literal argv, cwd, env names, root, stdio and exit status without shell", async () => {
@@ -54,13 +232,10 @@ describe("run", () => {
       expect(r.status).toBe(1); expect(r.stderr).toMatch(/^hprof: error\[LAUNCH_(FLAG_REFUSED|SUBCOMMAND_REFUSED|ARGS_INVALID)\]/)
       expect(fs.existsSync(f.data.stateRoot)).toBe(false)
     }
-    process.env.HPROF_TEST_SECRET = "DO-NOT-RECORD"
-    try {
-      f.data.targets.pi.env = ["HPROF_TEST_SECRET"]; f.save()
-      expect(runSync(["plan", f.file, "dev", "--json"]).stdout).not.toContain("DO-NOT-RECORD")
-    } finally {
-      delete process.env.HPROF_TEST_SECRET
-    }
+    f.data.targets.pi.env = ["HPROF_TEST_SECRET"]; f.save()
+    const plan = runSync(["plan", f.file, "dev", "--json"], { env: { HPROF_TEST_SECRET: "DO-NOT-RECORD" } })
+    expect(plan.status, plan.stderr).toBe(0)
+    expect(plan.stdout).not.toContain("DO-NOT-RECORD")
   }, 30_000)
 
   test("credential flag values and malformed manifest contents are not echoed in errors", () => {
