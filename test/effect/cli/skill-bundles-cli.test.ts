@@ -5,13 +5,13 @@ import { describe, expect, test } from "bun:test"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { fixture } from "../domain/fixture.ts"
-import { main, native } from "../launch/helpers.ts"
+import { cliEnvironment, main, native } from "../launch/helpers.ts"
 import { available, environment, hostFixture } from "../t3/host-fixture.ts"
 
 const cli = (f: ReturnType<typeof fixture>, args: string[]) => {
   const r = Bun.spawnSync([process.execPath, main, ...args], {
     cwd: f.root,
-    env: { ...process.env, HPROF_HOST: "test-workspace", HPROF_CONFIG: path.join(f.root, "registered.json") },
+    env: cliEnvironment({ HPROF_HOST: "test-workspace", HPROF_CONFIG: path.join(f.root, "registered.json") }),
     stdin: "ignore", stdout: "pipe", stderr: "pipe"
   })
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() }

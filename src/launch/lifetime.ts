@@ -44,7 +44,7 @@ import { withLease } from "../views/lock.ts"
 import { safeDirectory } from "../views/metadata.ts"
 import { applyView, recoverView, type ViewPlan, viewLocation } from "../views/transactions.ts"
 import { LaunchError, launchError } from "./errors.ts"
-import { checkExecutable, childEnvironment, defaultContribution, type LaunchContribution, type LaunchPlan, nativeInvocation, type NativeInvocation } from "./invocation.ts"
+import { checkExecutable, childEnvironment, defaultContribution, type LaunchContribution, type LaunchPlan, nativeInvocation, type NativeInvocation, withheldEnvironmentNames } from "./invocation.ts"
 import { checkForwarded, type ForwardedCheck } from "./native-args/check.ts"
 
 export const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const
@@ -230,7 +230,12 @@ export const launchProfile = <E, R>(
       if (unlisted !== null) yield* Console.error(unlisted)
       const notice = extensionNotice(invocation)
       if (notice !== null) yield* Console.error(notice)
-      return yield* runChild(invocation, childEnvironment(plan, source, contribution))
+      const env = childEnvironment(plan, source, contribution, "ordinary")
+      const withheld = withheldEnvironmentNames(source, env)
+      if (withheld.length > 0) {
+        yield* Console.error(`hprof: note[LAUNCH_ENV_WITHHELD]: withheld ${withheld.join(", ")}. To pass needed names, list them in targets.${plan.agent}.env.`)
+      }
+      return yield* runChild(invocation, env)
       // A crashed hprof's stale lock or interrupted step is repaired by the supported recovery
       // (dead same-host owners only), not reported as "run recover".
     }), recoverView(plan)).pipe(

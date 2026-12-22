@@ -9,6 +9,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { applyBindings, splitManifest, validateBindings } from "../../../src/domain/bindings.ts"
+import { cliEnvironment } from "../launch/helpers.ts"
 
 const main = path.resolve(import.meta.dir, "../../../src/main.ts")
 const roots: Array<string> = []
@@ -56,9 +57,7 @@ const setup = () => {
 }
 
 const hprof = (args: ReadonlyArray<string>, env: Record<string, string> = {}, cwd = os.tmpdir()) => {
-  const base = { ...process.env }
-  delete base.HPROF_BINDINGS; delete base.HPROF_HOST
-  const r = Bun.spawnSync([process.execPath, main, ...args], { cwd, env: { ...base, ...env }, stdout: "pipe", stderr: "pipe" })
+  const r = Bun.spawnSync([process.execPath, main, ...args], { cwd, env: cliEnvironment(env), stdout: "pipe", stderr: "pipe" })
   return { status: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }
 }
 const json = (r: ReturnType<typeof hprof>) => { expect(r.stderr).toBe(""); expect(r.status).toBe(0); return JSON.parse(r.stdout) }
@@ -160,8 +159,7 @@ describe("portable manifest + local bindings", () => {
     expect(run.cwd).toBe(path.join(f.mac.base, "work")); expect(run.args.slice(-2)).toEqual(["--print", "x"])
     const d = json(hprof(["harness", f.file, "dev", "pi", "strict", "herdr", "--json"], { ...env, HPROF_BINDINGS: f.mac.file }))
     expect(d.argv.slice(d.argv.indexOf("--bindings"), d.argv.indexOf("--bindings") + 3)).toEqual(["--bindings", f.mac.file, "run"])
-    const base = { ...process.env }; delete base.HPROF_BINDINGS
-    const executed = Bun.spawnSync([d.executable, ...d.argv], { cwd: d.cwd, env: { ...base, HPROF_HOST: "mac" }, stdout: "pipe", stderr: "pipe" })
+    const executed = Bun.spawnSync([d.executable, ...d.argv], { cwd: d.cwd, env: cliEnvironment(env), stdout: "pipe", stderr: "pipe" })
     expect(executed.stderr.toString()).toBe(""); expect(JSON.parse(executed.stdout.toString()).cwd).toBe(path.join(f.mac.base, "work"))
     const text = hprof(["instructions", f.file, "--bindings", f.mac.file], env).stdout
     expect(text).toContain(`depend on the local bindings file ${f.mac.file} (host mac)`)

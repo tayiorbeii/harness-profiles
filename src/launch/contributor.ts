@@ -67,7 +67,7 @@ export const ompContribution = (plan: Plan, base: LaunchContribution, source: Re
     const grants = plan.selected.map((skill) => ({ name: skill.name, id: skill.id, path: skill.path }))
     // No grants: the launch passes --no-skills (an empty include list would mean "no filter").
     if (grants.length === 0) return base
-    const env = childEnvironment(plan, source, base)
+    const env = childEnvironment(plan, source, base, "ordinary")
     const qualified = yield* qualifyOmpGrants({ executable: base.replaceBaseArgs.executable, prefixArgs: plan.prefixArgs, cwd: plan.cwd, env, grants })
     if (Result.isFailure(qualified)) return { ...base, readiness: { ok: false, code: qualified.failure.code, message: qualified.failure.message } }
     return base

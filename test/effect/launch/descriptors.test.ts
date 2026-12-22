@@ -6,11 +6,11 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { fixture } from "../domain/fixture.ts"
 import { repo } from "../views/helpers.ts"
-import { native, runSync } from "./helpers.ts"
+import { cliEnvironment, native, runSync } from "./helpers.ts"
 
 const OBSERVE = "console.log(JSON.stringify({args:process.argv.slice(2),cwd:process.cwd()}));process.exitCode=5;"
 const execute = (descriptor: { executable: string; argv: ReadonlyArray<string>; cwd: string }, wrapper: ReadonlyArray<string> = []) => {
-  const r = Bun.spawnSync([...wrapper, descriptor.executable, ...descriptor.argv], { cwd: descriptor.cwd, stdout: "pipe", stderr: "pipe" })
+  const r = Bun.spawnSync([...wrapper, descriptor.executable, ...descriptor.argv], { cwd: descriptor.cwd, env: cliEnvironment(), stdout: "pipe", stderr: "pipe" })
   return { status: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }
 }
 

@@ -38,6 +38,18 @@ The CLI's `configure` preview includes first-time registration for `hprof <profi
 - `targets`: only pi/claude/codex/antigravity/hermes/omp. New shared (v2) configurations declare all implemented launch targets (`pi`, `claude`, `codex`, `omp`); the legacy v1 initializer keeps its Pi-only declaration for compatibility, and OMP launch requires v2. Hermes/Antigravity are not launchable. Existing manifests keep their explicit target declarations; add missing targets through a reviewed proposal. Each has `executable`, explicit `env` array of uppercase environment **names**, optional `prefixArgs`. Native JS wrappers can use a single absolute `.js`/`.mjs`/`.cjs` entrypoint in prefixArgs; arbitrary root/discovery flags there are rejected. The bound executable/entrypoint must be trusted and implement the documented adapter/version contract. Arbitrary executables are not magically made Pi by the adapter label.
 - HOME/USERPROFILE, all PI_* markers/controls, CLAUDE_CONFIG_DIR, CODEX_HOME, NODE_OPTIONS and NODE_PATH cannot be explicitly injected via env. Platform HOME/USERPROFILE are inherited unchanged by launcher policy. Secret values are never manifest fields. Explicit provider-key names may be granted, and are read only when creating child env (never logged/persisted).
 
+### Terminal context in ordinary launches
+
+Registered profile names, aliases and `hprof run` automatically pass six variables when defined. They pass `TMUX_PANE` for tmux, `HERDR_ENV`, `HERDR_PANE_ID`, `HERDR_TAB_ID` and `HERDR_WORKSPACE_ID` for Herdr TUI, and `HC_TERMINAL_ID` for Herdr Core.
+
+These names use the platform's environment lookup rules. Windows matches names case-insensitively. Diagnostics use the documented spelling.
+
+If an integration variable is set in the caller's environment and withheld from the native child, hprof writes one `LAUNCH_ENV_WITHHELD` note to stderr with names only. The note covers `HC_SCOPE`, `HC_SESSION`, `HC_TERMINAL_SOCKET`, `HERDR_BIN_PATH`, `HERDR_SESSION`, `HERDR_SOCKET_PATH`, `MOSHI_SOCKET_PATH`, `TMUX` and `XDG_RUNTIME_DIR`.
+
+For an installed hook that uses the owning Herdr Core server, set `HC_TERMINAL_SOCKET` in the environment that starts hprof and append `"HC_TERMINAL_SOCKET"` to the existing `targets.<agent>.env` array, such as `targets.omp.env`. The native child then receives the endpoint alongside `HC_TERMINAL_ID`, and a hook that inherits the child's environment receives both. For Moshi, add `"MOSHI_SOCKET_PATH"` or `"XDG_RUNTIME_DIR"` if the hook uses those names. `MOSHI_CLIENT` depends on the installation. `HC_SCOPE` opts into cleanup separately, and `HC_SESSION` selects a named Core server.
+
+For tmux socket routing, add `"TMUX"`. For a Herdr TUI hook, add `"HERDR_SOCKET_PATH"` and add `"HERDR_BIN_PATH"` if the hook invokes that executable. Keep any existing entries in the target's array and store only names there.
+
 ## Optional per-profile Pi settings
 
 `profiles.<id>.settings.pi` is the supported non-secret native preference input. Only these installed Pi1.4 native keys are accepted:
