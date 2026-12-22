@@ -99,6 +99,19 @@ describe("child environment policies", () => {
 })
 
 describe("ordinary launch environment", () => {
+  test("spawned launches follow the platform's environment key casing", () => {
+    const f = fixture()
+    native(f, `console.log(JSON.stringify({ pane: process.env.HERDR_PANE_ID === "fixture-lower-pane" }));`)
+    const run = fixtureCli(f)(["run", f.file, "dev", "pi", "strict", "--"], {
+      herdr_pane_id: "fixture-lower-pane", hc_session: "fixture-lower-session"
+    })
+    const windows = process.platform === "win32"
+    expect(run.status, run.stderr).toBe(0)
+    expect(JSON.parse(run.stdout)).toEqual({ pane: windows })
+    expect(withheldLines(run.stderr)).toEqual(windows ? [withheldLine("pi", "HC_SESSION")] : [])
+    expect(run.stderr).not.toContain("fixture-lower-session")
+  })
+
   test("registered OMP names and aliases share pane context and endpoint grants with qualification and hooks", () => {
     const f = fixture()
     const receipt = path.join(f.root, "qualification.json")

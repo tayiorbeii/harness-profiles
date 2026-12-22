@@ -42,6 +42,8 @@ The CLI's `configure` preview includes first-time registration for `hprof <profi
 
 Registered profile names, aliases and `hprof run` automatically pass six variables when defined. They pass `TMUX_PANE` for tmux, `HERDR_ENV`, `HERDR_PANE_ID`, `HERDR_TAB_ID` and `HERDR_WORKSPACE_ID` for Herdr TUI, and `HC_TERMINAL_ID` for Herdr Core.
 
+These names use the platform's environment lookup rules. Windows matches names case-insensitively. Diagnostics use the documented spelling.
+
 If an integration variable is set in the caller's environment and withheld from the native child, hprof writes one `LAUNCH_ENV_WITHHELD` note to stderr with names only. The note covers `HC_SCOPE`, `HC_SESSION`, `HC_TERMINAL_SOCKET`, `HERDR_BIN_PATH`, `HERDR_SESSION`, `HERDR_SOCKET_PATH`, `MOSHI_SOCKET_PATH`, `TMUX` and `XDG_RUNTIME_DIR`.
 
 For an installed hook that uses the owning Herdr Core server, set `HC_TERMINAL_SOCKET` in the environment that starts hprof and append `"HC_TERMINAL_SOCKET"` to the existing `targets.<agent>.env` array, such as `targets.omp.env`. The native child then receives the endpoint alongside `HC_TERMINAL_ID`, and a hook that inherits the child's environment receives both. For Moshi, add `"MOSHI_SOCKET_PATH"` or `"XDG_RUNTIME_DIR"` if the hook uses those names. `MOSHI_CLIENT` depends on the installation. `HC_SCOPE` opts into cleanup separately, and `HC_SESSION` selects a named Core server.
