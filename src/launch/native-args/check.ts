@@ -48,7 +48,7 @@ const subcommandSpec = (inventory: NativeArgInventory, word: string) =>
   inventory.subcommands.find((s) => s.names.includes(word))
 
 /** Validate `args` (everything after hprof's own `--`) for `agent`. */
-export const checkForwarded = (agent: AgentId, args: ReadonlyArray<string>): Result.Result<ForwardedCheck, LaunchError> => {
+export const checkForwarded = (agent: AgentId, args: ReadonlyArray<string>, profileHooks = false): Result.Result<ForwardedCheck, LaunchError> => {
   if (args.some((arg) => typeof arg !== "string" || arg.includes("\0"))) {
     return Result.fail(launchError("LAUNCH_ARGS_INVALID", "native arguments must be literal strings"))
   }
@@ -102,6 +102,15 @@ export const checkForwarded = (agent: AgentId, args: ReadonlyArray<string>): Res
       }
     }
     if (verdict.class === "refuse") return refuse(agent, name, verdict.reason)
+    if (profileHooks && agent === "codex") {
+      if (name === "--ignore-user-config" || name === "--dangerously-bypass-hook-trust") {
+        return refuse(agent, name, "Codex must use its native review decisions for the profile hooks")
+      }
+      if (name === "--disable" && ["hooks", "codex_hooks"].includes(values[0] ?? "") ||
+          (name === "-c" || name === "--config") && /^(?:hooks|bypass_hook_trust|features(?:\.(?:hooks|codex_hooks))?)(?:\.|$)/.test(values[0]?.split("=", 1)[0]?.trim() ?? "")) {
+        return refuse(agent, name, "the profile supplies Codex hooks; change the manifest or use /hooks for native review and enablement")
+      }
+    }
     if (agent === "omp" && name === "--mode") {
       ompMode = values[0]
       invalidOmpMode ||= ompMode === undefined || !OMP_MODES.has(ompMode)

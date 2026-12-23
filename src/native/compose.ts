@@ -27,6 +27,8 @@ import {
 } from "./pi/context.ts"
 import { PI_MCP_MODULE, piMcpLaunchContribution, requiredEnvNames, type SelectedMcpServer } from "./pi/mcp.ts"
 import { claudeMcpLaunchContribution } from "./claude/mcp.ts"
+import type { SelectedHook } from "../domain/hooks.ts"
+import { codexHookArgs, CODEX_HOOK_POLICY } from "./codex/hooks.ts"
 import { renderCodexMcpOverlays } from "./codex/mcp.ts"
 import { describeOmpContext, type OmpContextDescription, type OmpGrant, OmpContextError, ompLaunchContribution, OMP_PROMPT_NOTICE, ompWindowsCommandLineIssue } from "./omp/context.ts"
 import { untestedVersionNote } from "./versions.ts"
@@ -295,6 +297,7 @@ export interface CodexCompositionInput {
   readonly skills: ReadonlyArray<{ readonly id: string; readonly path: string }>
   readonly preferences: CodexPreferences
   readonly mcp: ReadonlyArray<SelectedMcpServer>
+  readonly hooks?: ReadonlyArray<SelectedHook>
   /** Resolved profile prompt text (domain/prompt.ts), first in the developer_instructions overlay. */
   readonly prompt?: string
 }
@@ -311,7 +314,8 @@ export const composeCodex = Effect.fnUntraced(function*(input: CodexCompositionI
   const version = yield* versions.read(input.target.executable, input.target.prefixArgs)
   const nativeContext = describeCodexContext(policy, facts, input.preferences, input.privateRoot, version)
   const overlays = yield* Effect.fromResult(renderCodexMcpOverlays(input.mcp))
-  const limitations = [...nativeContext.limitations, CODEX_PRIVATE_HOME_MCP]
+  const hookArgs = yield* Effect.fromResult(codexHookArgs(input.hooks ?? [], version))
+  const limitations = [...nativeContext.limitations, CODEX_PRIVATE_HOME_MCP, ...(hookArgs.length ? [CODEX_HOOK_POLICY] : [])]
   const contribution = codexLaunchContribution(nativeContext, facts, {
     target: input.target,
     skills: input.skills,
@@ -327,7 +331,7 @@ export const composeCodex = Effect.fnUntraced(function*(input: CodexCompositionI
     settings: {},
     generated: c.generated,
     nativeLinks: c.nativeLinks,
-    launch: { executable: c.executable, args: c.args, env: c.env, envNames: c.envNames, rootValue: c.rootValue, ...versionNotices("Codex", nativeContext.version) },
+    launch: { executable: c.executable, args: [...c.args, ...hookArgs], env: c.env, envNames: c.envNames, rootValue: c.rootValue, ...versionNotices("Codex", nativeContext.version) },
     limitations
   } satisfies CodexComposition
 })

@@ -57,6 +57,7 @@ export interface LaunchPlan {
   readonly privateRoot: string
   readonly selected: ReadonlyArray<{ readonly id: string; readonly path: string }>
   readonly environment: Readonly<Record<string, unknown>>
+  readonly hooks?: { readonly selected: ReadonlyArray<unknown> }
 }
 
 // Claude's macOS Keychain account is selected by USER, independently of its config root.
@@ -147,7 +148,7 @@ export const nativeInvocation = (
   platform: NodeJS.Platform = process.platform,
   contribution: LaunchContribution = defaultContribution
 ): Result.Result<NativeInvocation, LaunchError> => {
-  const checked = checkForwarded(plan.agent, forwarded)
+  const checked = checkForwarded(plan.agent, forwarded, Boolean(plan.hooks?.selected.length))
   if (Result.isFailure(checked)) return Result.fail(checked.failure)
   const { merges, unlisted } = checked.success
   const base = contribution.replaceBaseArgs

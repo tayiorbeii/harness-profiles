@@ -106,6 +106,36 @@ Readiness gates launch: `missing` base `auth.json` → `PI_BASE_AUTH_MISSING`; u
 
 Plan IDs cover the identity description, private settings, generated SDK host and MCP module, and launch data, so any change requires a fresh plan (and for an applied view, `remove` then `apply`).
 
+### `hooks`
+
+Version 2 defines named hooks once and grants them per profile. Each definition names its native harness. A Codex grant applies to Codex launches of the profile.
+
+```json
+{
+  "hooks": {
+    "definitions": {
+      "command-filter": {
+        "agent": "codex", "event": "PreToolUse", "matcher": "Bash",
+        "command": "/opt/tools/codex-command-hook", "args": ["filter"], "timeout": 10
+      },
+      "context-start": {
+        "agent": "codex", "event": "SessionStart",
+        "command": "/opt/tools/local-context-hook", "args": ["startup"]
+      }
+    },
+    "base": []
+  },
+  "profiles": {
+    "dev": { "purpose": "Develop", "cwd": ".", "add": [], "exclude": [],
+             "hooks": { "add": ["command-filter", "context-start"], "exclude": [] } }
+  }
+}
+```
+
+The paths and arguments are examples. Use the installed hook's documented command and native event. `hooks.base` and `profiles.<id>.hooks.add` are combined, then exclusions are removed. Every ID must exist in `hooks.definitions`. Use an absolute executable path and literal `args`. Omit `matcher` to match all occurrences, or give literal native names separated by `|` for an event that accepts a matcher. A timeout, when provided, is an integer in seconds. Keep secrets out of fields and arguments: plans include the hook definitions and native launch data. Planning checks the selected executable and renders arguments without running it.
+
+Use `hprof plan <manifest> <profile> codex degraded --json` to inspect the selection. On the first interactive launch, review the hook in Codex with `/hooks` and accept it there if appropriate. Codex stores the decision for that profile's private home. An automation invocation uses those existing decisions and Codex skips new or changed definitions pending review. See [adapter support](adapters.md#profile-hooks).
+
 ### `prompt` (per profile)
 
 `profiles.<id>.prompt` gives a profile its own system prompt. It is **appended** to each harness's default context. It never replaces the harness's default prompt, tool guidance or safety instructions.

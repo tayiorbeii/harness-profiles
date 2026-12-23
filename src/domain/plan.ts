@@ -7,6 +7,8 @@
 import { Effect, FileSystem } from "effect"
 import * as path from "node:path"
 import { fromPlatformError, PlanError, SelectionError } from "./errors.ts"
+import { checkHookCommands, selectHooks, type SelectedHook } from "./hooks.ts"
+import { CODEX_HOOK_POLICY } from "../native/codex/hooks.ts"
 import type { AgentId, Manifest } from "./manifest.ts"
 import { digest, inside, isIdentifier } from "./paths.ts"
 import { type PromptDescription, resolvePrompt } from "./prompt.ts"
@@ -213,6 +215,7 @@ export interface Plan {
   readonly observations: Readonly<Record<string, string>>
   /** Manifest v2 only: the explicitly selected MCP servers as native config (never started by planning). */
   readonly mcp?: McpPlan
+  readonly hooks?: { readonly selected: ReadonlyArray<SelectedHook>; readonly policy: string }
   /** Manifest v2: generation files (Pi SDK host/MCP module, Claude plugin manifest/MCP document) owned by the view. */
   readonly generated?: ReadonlyArray<{ readonly relative: string; readonly content: string }>
   /** Manifest v2 Codex shared identity: owned per-file references in the private root (by readlink, never content). */
@@ -262,6 +265,11 @@ export interface McpPlan {
 export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profileId: string, agent: AgentId = "pi", mode: Mode = "strict") {
   const fs = yield* FileSystem.FileSystem
   const context = yield* viewContext(manifest, profileId, agent)
+  const profile = manifest.data.profiles[profileId]!
+  const hooks = selectHooks(manifest.data.hooks, profile.hooks, agent)
+  if (hooks.length > 0 && agent !== "codex") {
+    return yield* planError("PLAN_HOOK_UNSUPPORTED", `${agent}: profile hook grants are unsupported (${hooks.map((hook) => hook.id).join(", ")})`)
+  }
   const capability = capabilityFor(manifest.data.version, agent)
   if (mode === "strict" && capability.selection !== "strict") {
     return yield* planError("PLAN_STRICT_UNSUPPORTED", `${agent}: strict selection unsupported; explicitly request degraded or describe`)
@@ -291,7 +299,6 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
       ...(prompt ? { prompt: prompt.text } : {})
     })
     : undefined
-  const profile = manifest.data.profiles[profileId]!
   const claude = manifest.data.version === 2 && agent === "claude"
     ? yield* composeClaude({
       profileId,
@@ -304,6 +311,7 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
       ...(prompt ? { prompt: prompt.text } : {})
     })
     : undefined
+  yield* checkHookCommands(hooks)
   const codex = manifest.data.version === 2 && agent === "codex"
     ? yield* composeCodex({
       ...(manifest.data.native?.codex ? { manifestPolicy: manifest.data.native.codex } : {}),
@@ -312,6 +320,7 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
       target: { executable: target.executable, prefixArgs: target.prefixArgs ?? [] },
       skills: selection.selected.map((skill) => ({ id: skill.id, path: skill.path })),
       preferences: profile.settings?.codex ?? {},
+      hooks,
       mcp: mcpSelected ?? [],
       ...(prompt ? { prompt: prompt.text } : {})
     })
@@ -394,6 +403,7 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
         } satisfies McpPlan
     }),
     ...(composed ? { generated: composed.generated, launch: composed.launch, limitations: composed.limitations } : {}),
+    ...(hooks.length > 0 ? { hooks: { selected: hooks, policy: CODEX_HOOK_POLICY } } : {}),
     ...(prompt ? { prompt: { ...prompt.description, delivery: PROMPT_DELIVERY[agent]! } } : {}),
     ...(codex && codex.nativeLinks.length > 0 ? { nativeLinks: codex.nativeLinks } : {}),
     ...(manifest.bindings !== undefined && manifest.origins !== undefined ? { pathOrigins: manifest.origins } : {}),
