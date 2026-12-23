@@ -12,9 +12,15 @@
  */
 import { Console, Effect, Option, Stdio } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
+import { Identifier, loadManifest } from "../domain/manifest.ts"
 import { t3Pi } from "../integrations/t3/launch.ts"
+import { prepareT3Native, t3ClaudeView, T3NativeAgents } from "../integrations/t3/native.ts"
 import { applyPreparation, presentPreparation, previewPreparation, previewReview } from "../integrations/t3/prepare.ts"
 import { T3ReviewError } from "../integrations/t3/worksheet.ts"
+import { warnSkipped } from "../reporting/skipped.ts"
+import { ViewHost } from "../views/host.ts"
+import { applyView, recoverView } from "../views/transactions.ts"
+import { approved, fail } from "../workspace/files.ts"
 import { CliExit, ExitCode, renderError, renderFailures } from "./output.ts"
 import { exitWith } from "./run.ts"
 import { selfInvocation } from "./selfInvocation.ts"
@@ -71,4 +77,29 @@ export const t3PiPrepareCommand = Command.make("t3-pi-prepare", {
   renderFailures(json ? "json" : "human")
 )).pipe(
   Command.withDescription("Preview/apply hprof-owned T3 profile facades and a registration worksheet; never changes T3 settings")
+)
+
+export const t3NativeCommand = Command.make("t3-native", {
+  manifest: Argument.String("manifest"),
+  profile: Argument.String("profile").pipe(Argument.withSchema(Identifier)),
+  agent: Argument.Literals("agent", T3NativeAgents),
+  recover: Flag.Boolean("recover").pipe(Flag.withDefault(false), Flag.withDescription("Recover interrupted Claude plugin preparation")),
+  ...approvalFlags
+}, ({ manifest, profile, agent, apply, expect, recover, json }) => Effect.gen(function*() {
+  if (agent === "codex" && (apply || recover)) return yield* fail("T3_NATIVE_READ_ONLY", "Codex launch arguments are rendered without applying files")
+  if (apply && recover) return yield* fail("T3_NATIVE_MODE", "Choose either --apply or --recover")
+  if (recover) {
+    const target = yield* t3ClaudeView(yield* loadManifest(manifest), profile)
+    return yield* show(json, yield* recoverView(target))
+  }
+  const replan = Effect.flatMap(loadManifest(manifest), (loaded) => prepareT3Native(loaded, profile, agent))
+  const preparation = yield* replan
+  yield* warnSkipped(preparation.skipped)
+  if (!apply || preparation.view === undefined) return yield* show(json, { ...preparation.report, applied: false })
+  yield* approved(preparation.view.id, Option.getOrUndefined(expect))
+  const result = yield* applyView(preparation.view, Effect.map(replan, (next) => ({ id: next.view?.id ?? "" })))
+  yield* show(json, { ...preparation.report, applied: true, unchanged: result.unchanged })
+}).pipe(renderFailures(json ? "json" : "human"))).pipe(
+  Command.withDescription("Compose profile grants as native launch arguments for an existing T3 Claude or Codex provider"),
+  Command.provide(ViewHost.layer)
 )

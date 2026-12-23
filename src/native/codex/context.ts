@@ -367,6 +367,29 @@ const refusal = (readiness: Readiness): CodexContextError | null => {
   }
 }
 
+/** Canonical skill references follow the profile prompt in one Codex overlay. */
+export const codexInstructionsArg = (
+  skills: ReadonlyArray<{ readonly id: string; readonly path: string }>,
+  prompt: string | undefined,
+  curated: boolean
+): Result.Result<string | undefined, CodexContextError> => {
+  const instructions = [
+    ...(prompt === undefined ? [] : [prompt]),
+    ...(skills.length === 0 ? [] : [
+      `Operator-selected canonical skill references: ${skills.map((s) => JSON.stringify(path.join(s.path, "SKILL.md"))).join(", ")}. Read the selected SKILL.md when relevant and resolve its relative references from its directory. ${curated ? "Automatic ambient skill catalogs and project instructions are disabled. " : ""}Explicit native skill invocations remain available; this is not a security boundary or native discovery allowlist.`
+    ])
+  ]
+  if (instructions.length === 0) return Result.succeed(undefined)
+  const overlay = `developer_instructions=${tomlString(instructions.join("\n\n"))!}`
+  if (Buffer.byteLength(overlay, "utf8") > PROMPT_ARGUMENT_MAX_BYTES) {
+    return Result.fail(new CodexContextError({
+      code: "CODEX_PROMPT_TOO_LARGE",
+      message: `the developer_instructions overlay (profile prompt and skill references, TOML-escaped) exceeds ${PROMPT_ARGUMENT_MAX_BYTES} bytes, the limit for one Codex argument; shorten the profile prompt`
+    }))
+  }
+  return Result.succeed(overlay)
+}
+
 export const codexLaunchContribution = (
   description: CodexContextDescription,
   facts: Pick<CodexContextFacts, "config">,
@@ -408,23 +431,9 @@ export const codexLaunchContribution = (
   }
   // One overlay: Codex applies -c overrides last-wins, so the profile prompt and the skill references
   // share it (prompt first), and a forwarded developer_instructions is merged after both at launch.
-  const instructions = [
-    ...(input.prompt === undefined ? [] : [input.prompt]),
-    ...(input.skills.length === 0 ? [] : [
-      `Operator-selected canonical skill references: ${input.skills.map((s) => JSON.stringify(path.join(s.path, "SKILL.md"))).join(", ")}. Read the selected SKILL.md when relevant and resolve its relative references from its directory. Automatic ambient skill catalogs and project instructions are disabled. Explicit native skill invocations remain available; this is not a security boundary or native discovery allowlist.`
-    ])
-  ]
-  if (instructions.length > 0) {
-    // Well-formed by construction: the prompt is validated at plan time and paths are JSON-escaped.
-    const overlay = `developer_instructions=${tomlString(instructions.join("\n\n"))!}`
-    if (Buffer.byteLength(overlay, "utf8") > PROMPT_ARGUMENT_MAX_BYTES) {
-      return Result.fail(new CodexContextError({
-        code: "CODEX_PROMPT_TOO_LARGE",
-        message: `the developer_instructions overlay (profile prompt and skill references, TOML-escaped) exceeds ${PROMPT_ARGUMENT_MAX_BYTES} bytes, the limit for one Codex argument; shorten the profile prompt`
-      }))
-    }
-    overlays.push("-c", overlay)
-  }
+  const instructions = codexInstructionsArg(input.skills, input.prompt, true)
+  if (Result.isFailure(instructions)) return Result.fail(instructions.failure)
+  if (instructions.success !== undefined) overlays.push("-c", instructions.success)
   return Result.succeed({
     executable: input.target.executable,
     args: [...input.target.prefixArgs, ...overlays, ...(input.mcp?.overlays ?? [])],
