@@ -9,6 +9,7 @@
 import { Console, Effect, Option, Result } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { Identifier, loadManifest } from "../domain/manifest.ts"
+import { checkHookCommands, selectHooks } from "../domain/hooks.ts"
 import { resolveProfile } from "../domain/skills.ts"
 import { hermesRuntime, type HermesRender, inspectHermesGrants, inspectHermesTarget, renderHermes } from "../native/hermes/render.ts"
 import { currentHost, type GrantedSkill, RenderError, renderError, type RuntimeFacts } from "../native/hermes/render-common.ts"
@@ -105,8 +106,13 @@ export const renderCommand = Command.make(
       const mcp = selectMcp(loaded.data.mcp, loaded.data.profiles[profile]?.mcp)
       const mcpSelected = Result.isSuccess(mcp) ? mcp.success.map((s) => s.name) : []
       const common = { granted, host: here, mode, stateRoot: loaded.data.stateRoot, mcpSelected }
+      const nativeAgent = harness === "hermes" ? "hermes" : Option.getOrUndefined(botRuntime)
+      const hooks = nativeAgent === undefined ? [] : selectHooks(loaded.data.hooks, loaded.data.profiles[profile]?.hooks, nativeAgent)
+      if (harness === "orca" && hooks.length) {
+        return yield* renderError("RENDER_UNREPRESENTABLE", `Orca ${nativeAgent}: the bot skills export cannot project hook grants (${hooks.map((hook) => hook.id).join(", ")})`)
+      }
       const result = harness === "hermes"
-        ? renderHermes({ ...common, facts: yield* inspectHermesTarget(target), granted: yield* inspectHermesGrants(granted), runtime: yield* hermesRuntime(Option.getOrUndefined(runtime)) })
+        ? renderHermes({ ...common, facts: yield* inspectHermesTarget(target), granted: yield* inspectHermesGrants(granted), runtime: yield* hermesRuntime(Option.getOrUndefined(runtime)), hooks: yield* checkHookCommands(hooks) })
         : renderOrca({ ...common, facts: yield* inspectOrcaBot(target), botRuntime: Option.getOrUndefined(botRuntime), runtime: runtimeFacts(Option.getOrUndefined(runtime)) })
       if (result instanceof RenderError) return yield* result
       // With a local bindings file, name where every canonical path came from (E22). The bindings

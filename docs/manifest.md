@@ -2,7 +2,7 @@
 
 Version 2 is v1 plus the native-context fragments described in [Version 2 additions](#version-2-additions). Every v1 rule below applies to v2. A v1 file may not use v2 fields (`requires manifest version 2`).
 
-JSON only; unknown fields/types, duplicate list IDs, unsafe identifiers/relative paths and unusable selected resources fail. No executable configuration. Initialization emits an empty usable Pi manifest without overwriting an existing file. There is no hidden path expansion or cross-host binding fallback.
+JSON only; unknown fields/types, duplicate list IDs, unsafe identifiers/relative paths and unusable selected resources fail. Manifest loading never runs configured executables. Initialization emits an empty usable Pi manifest without overwriting an existing file. There is no hidden path expansion or cross-host binding fallback.
 
 `hprof init --shared` creates a manifest with a `default` profile and registers it unless a registration already exists or you pass `--no-register`. Both `hprof <agent>` and `hprof default <agent>` require a profile or alias named `default` in the registered manifest. Omit its `agents` map and declare the four implemented launch targets (`pi`, `claude`, `codex`, `omp`) to share it across them. See [default-profile setup](pi-default-extensions.md) for shared skills, Pi extensions, ordinary Pi settings, and registration.
 
@@ -105,6 +105,40 @@ Readiness gates launch: `missing` base `auth.json` → `PI_BASE_AUTH_MISSING`; u
 - `base` plus profile `mcp.add`/`mcp.exclude` select servers exactly like skills; unknown names fail (`MCP_UNKNOWN_SERVER`). Plans list the selected servers as native config and the environment names they need.
 
 Plan IDs cover the identity description, private settings, generated SDK host and MCP module, and launch data, so any change requires a fresh plan (and for an applied view, `remove` then `apply`).
+
+### `hooks`
+
+Version 2 defines named hooks once and grants them per profile. Each definition names its native harness and applies only when that harness uses the profile.
+
+```json
+{
+  "hooks": {
+    "definitions": {
+      "command-filter": {
+        "agent": "codex", "event": "PreToolUse", "matcher": "Bash",
+        "command": "/opt/tools/codex-command-hook", "args": ["filter"], "timeout": 10
+      },
+      "context-start": {
+        "agent": "codex", "event": "SessionStart",
+        "command": "/opt/tools/local-context-hook", "args": ["startup"]
+      }
+    },
+    "base": []
+  },
+  "profiles": {
+    "dev": { "purpose": "Develop", "cwd": ".", "add": [], "exclude": [],
+             "hooks": { "add": ["command-filter", "context-start"], "exclude": [] } }
+  }
+}
+```
+
+The paths and arguments are examples. Use the installed hook's documented command and native event. `hooks.base` and `profiles.<id>.hooks.add` are combined, then exclusions are removed. Every ID must exist in `hooks.definitions`. For command hooks, use an absolute executable path and literal `args`. Omit `matcher` to match all occurrences, or give literal native names separated by `|` for an event that accepts a matcher. A timeout, when provided, is an integer in seconds. Keep secrets out of fields and arguments: plans include the hook definitions and native launch data. Planning checks the selected executable and renders arguments without running it. Only grant commands or modules you trust. The paths reference the installed files, so updates to those files remain under their existing owner.
+
+For Pi and OMP, use `{"agent":"pi","module":"/opt/tools/my-pi-hook.ts"}` or `{"agent":"omp","module":"/opt/tools/my-omp-hook.ts"}`. The factory calls the harness's native `pi.on(...)` to register lifecycle callbacks. Command-specific fields are unavailable for modules. Hermes accepts command definitions with Hermes event names such as `on_session_start`, rendered with `hprof render <manifest> <profile> hermes --target <existing-profile>`.
+
+Portable manifests retain `"command": null` or `"module": null` in each bound definition. The local bindings supply the corresponding absolute path under `hooks.definitions.<id>`. Use `hprof setup <manifest> --hook <id>=<absolute-path>` to create a binding preview. Arguments remain manifest data, so keep them portable when sharing a manifest.
+
+Use `hprof plan <manifest> <profile> codex degraded --json` to inspect the selection. On the first interactive launch, review the hook in Codex with `/hooks` and accept it there if appropriate. Codex stores the decision for that profile's private home. An automation invocation uses those existing decisions and Codex skips new or changed definitions pending review. See [adapter support](adapters.md#profile-hooks).
 
 ### `prompt` (per profile)
 

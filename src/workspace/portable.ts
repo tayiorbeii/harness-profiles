@@ -2,7 +2,7 @@
  * placeholders satisfy only the path slots; every grant/settings/MCP rule still runs. */
 import { Effect } from "effect"
 import * as path from "node:path"
-import { manifestOrigins, PROMPT_SLOTS } from "../domain/bindings.ts"
+import { hookPathSlots, manifestOrigins, PROMPT_SLOTS } from "../domain/bindings.ts"
 import { validateManifestData } from "../domain/manifest.ts"
 import { fail } from "./files.ts"
 
@@ -28,6 +28,9 @@ export const validatePortable = (input: unknown, requireNoLocalPaths = false) =>
       const parent = slot.slice(0, -1).reduce<any>((node, key) => (node && typeof node === "object" ? node[key] : undefined), (item as any).prompt)
       if (parent && typeof parent === "object" && parent.file === null) parent.file = path.join(placeholder, "prompt.md")
     }
+  }
+  for (const [, , id, key] of hookPathSlots(data, (leaf) => leaf === null)) {
+    data.hooks.definitions[id][key] = path.join(placeholder, key === "module" ? "hook.js" : "hook-command")
   }
   for (const item of Object.values(data.targets ?? {})) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return yield* fail("CONFIG_INVALID", "target must be an object")

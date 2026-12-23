@@ -72,6 +72,10 @@ export const summarizePlan = (plan: Plan): string => {
     `skills (${plan.selected.length}):`,
     ...plan.selected.map((skill) => `  ${skill.id.padEnd(width)}  ${skill.origin.padEnd(8)}  ${skill.path}`),
     ...nativeSummary(plan),
+    ...(plan.hooks ? [
+      `hooks (${plan.hooks.selected.length}): ${plan.hooks.policy}`,
+      ...plan.hooks.selected.map((hook) => `  ${hook.id}  ${"module" in hook ? hook.module : hook.event + (hook.matcher ? ` (${hook.matcher})` : "")}`)
+    ] : []),
     ...(plan.prompt
       ? [`prompt       ${plan.prompt.origin === "shared" ? "prompt" : `prompt.${plan.prompt.origin}`} (${plan.prompt.source}${plan.prompt.path ? ` ${plan.prompt.path}` : ""}): ${plan.prompt.characters} characters, sha256 ${plan.prompt.sha256.slice(0, 12)}; ${plan.prompt.delivery}`]
       : []),

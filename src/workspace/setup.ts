@@ -4,7 +4,7 @@ import { Effect, FileSystem, Result } from "effect"
 import { isPlatformError } from "effect/PlatformError"
 import * as os from "node:os"
 import * as path from "node:path"
-import { applyBindings, PROMPT_SLOTS, validateBindings, type LocalBindings } from "../domain/bindings.ts"
+import { applyBindings, hookPathSlots, PROMPT_SLOTS, validateBindings, type LocalBindings } from "../domain/bindings.ts"
 import { fromPlatformError } from "../domain/errors.ts"
 import { AgentIds, validateManifestData, type Manifest } from "../domain/manifest.ts"
 import { inside, isAbsoluteWithoutTraversal, isIdentifier, isSafeBindingPath } from "../domain/paths.ts"
@@ -24,6 +24,7 @@ export interface SetupOptions {
   readonly piPackage?: string | undefined
   readonly piNode?: string | undefined
   readonly piProviders?: ReadonlyArray<string>
+  readonly hooks?: ReadonlyArray<string>
 }
 const mappings = (values: ReadonlyArray<string>) => Effect.try({
   try: () => Object.fromEntries(values.map((value) => {
@@ -95,6 +96,22 @@ export const previewSetup = Effect.fnUntraced(function*(file: string, options: S
       if (slot.reduce<any>((node, key) => (node && typeof node === "object" ? node[key] : undefined), profile.prompt) === null) {
         problems.push({ location: `profiles.${id}.prompt.${slot.join(".")}`, reason: "declared prompt file needs a local absolute path in the bindings file" })
       }
+    }
+  }
+  const hookMappings = yield* Effect.mapError(mappings(options.hooks ?? []), () =>
+    fail("SETUP_HOOK_INVALID", "hook maps must be hook-id=/absolute/installed/hook"))
+  const hookSlots = hookPathSlots(spec, (leaf) => leaf === null)
+  for (const id of Object.keys(hookMappings)) {
+    if (!hookSlots.some((slot) => slot[2] === id)) return yield* fail("SETUP_HOOK_INVALID", `hook ${id} does not declare a machine-local path slot`)
+  }
+  for (const [, , id, key] of hookSlots) {
+    const local = hookMappings[id]
+    if (local === undefined) {
+      problems.push({ location: `hooks.definitions.${id}.${key}`, reason: `supply --hook ${id}=/absolute/installed/hook` })
+    } else {
+      const defs = (bindings.hooks ??= { definitions: {} }).definitions
+      const definition = defs[id] ??= {}
+      definition[key] = local
     }
   }
   let piExecutable: string | undefined

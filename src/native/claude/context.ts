@@ -371,6 +371,7 @@ export const claudeLaunchContribution = (
     readonly mcp?: ClaudeMcpInput
     /** Resolved profile prompt text: one inline --append-system-prompt after Claude Code's default prompt. */
     readonly prompt?: string
+    readonly hooks?: Readonly<Record<string, unknown>>
   }
 ): Result.Result<ClaudeLaunchContribution, ClaudeContextError> => {
   const error = refusal(description)
@@ -384,6 +385,7 @@ export const claudeLaunchContribution = (
   const mcp = input.mcp ?? { args: ["--strict-mcp-config"], generated: [], envNames: [] }
   const profileOnly = description.modelVisibleSkills === "profile-only"
   const settings = {
+    ...(input.hooks === undefined ? {} : { hooks: input.hooks }),
     permissions: { additionalDirectories: [], ...(profileOnly ? { deny: ["Skill(doctor)"] } : {}) },
     ...(profileOnly ? { enabledPlugins: Object.fromEntries(CLAUDE_BUILTIN_PLUGINS.map((name) => [`${name}@builtin`, false])) } : {}),
     // Only a profile-declared model is part of the profile's settings. The base model is read at each

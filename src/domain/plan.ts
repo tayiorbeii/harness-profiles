@@ -7,6 +7,9 @@
 import { Effect, FileSystem } from "effect"
 import * as path from "node:path"
 import { fromPlatformError, PlanError, SelectionError } from "./errors.ts"
+import { AGY_HOOK_REFUSAL, resolveHookModules, selectHooks, type SelectedHook } from "./hooks.ts"
+import { CODEX_HOOK_POLICY } from "../native/codex/hooks.ts"
+import { CLAUDE_HOOK_POLICY } from "../native/claude/hooks.ts"
 import type { AgentId, Manifest } from "./manifest.ts"
 import { digest, inside, isIdentifier } from "./paths.ts"
 import { type PromptDescription, resolvePrompt } from "./prompt.ts"
@@ -192,6 +195,13 @@ const nativeControls = (agent: AgentId, v2: boolean, piRoute?: string, prompt = 
     ? ["-c developer_instructions=<selected-reference-text>; generated settings.json is hprof metadata, NOT Codex config.toml"]
     : []
 
+const hookPolicies = {
+  codex: CODEX_HOOK_POLICY,
+  claude: CLAUDE_HOOK_POLICY,
+  pi: "Selected native extension modules register their own Pi lifecycle handlers.",
+  omp: "Selected native --hook modules supplement the ordinary OMP extension and hook discovery."
+} as const
+
 export interface Plan {
   readonly version: 1
   readonly manifest: string
@@ -213,6 +223,7 @@ export interface Plan {
   readonly observations: Readonly<Record<string, string>>
   /** Manifest v2 only: the explicitly selected MCP servers as native config (never started by planning). */
   readonly mcp?: McpPlan
+  readonly hooks?: { readonly selected: ReadonlyArray<SelectedHook>; readonly policy: string }
   /** Manifest v2: generation files (Pi SDK host/MCP module, Claude plugin manifest/MCP document) owned by the view. */
   readonly generated?: ReadonlyArray<{ readonly relative: string; readonly content: string }>
   /** Manifest v2 Codex shared identity: owned per-file references in the private root (by readlink, never content). */
@@ -262,6 +273,12 @@ export interface McpPlan {
 export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profileId: string, agent: AgentId = "pi", mode: Mode = "strict") {
   const fs = yield* FileSystem.FileSystem
   const context = yield* viewContext(manifest, profileId, agent)
+  const profile = manifest.data.profiles[profileId]!
+  const hooks = selectHooks(manifest.data.hooks, profile.hooks, agent)
+  if (hooks.length > 0 && (agent === "antigravity" || agent === "hermes")) {
+    return yield* planError("PLAN_HOOK_UNSUPPORTED", agent === "antigravity" ? `${AGY_HOOK_REFUSAL} Selected: ${hooks.map((hook) => hook.id).join(", ")}.`
+      : "Hermes 1.0.4 supports profile shell hooks in config.yaml. Use hprof render with an existing Hermes profile.")
+  }
   const capability = capabilityFor(manifest.data.version, agent)
   if (mode === "strict" && capability.selection !== "strict") {
     return yield* planError("PLAN_STRICT_UNSUPPORTED", `${agent}: strict selection unsupported; explicitly request degraded or describe`)
@@ -287,11 +304,11 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
       target: { executable: target.executable, prefixArgs: target.prefixArgs ?? [] },
       skills: selection.selected.map((skill) => skill.id),
       mcp: mcpSelected ?? [],
-      preferences: manifest.data.profiles[profileId]!.settings?.pi ?? {},
+      preferences: profile.settings?.pi ?? {},
+      hooks,
       ...(prompt ? { prompt: prompt.text } : {})
     })
     : undefined
-  const profile = manifest.data.profiles[profileId]!
   const claude = manifest.data.version === 2 && agent === "claude"
     ? yield* composeClaude({
       profileId,
@@ -300,6 +317,7 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
       privateRoot: context.privateRoot,
       target: { executable: target.executable, prefixArgs: target.prefixArgs ?? [] },
       preferences: profile.settings?.claude ?? {},
+      hooks,
       mcp: mcpSelected ?? [],
       ...(prompt ? { prompt: prompt.text } : {})
     })
@@ -312,15 +330,17 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
       target: { executable: target.executable, prefixArgs: target.prefixArgs ?? [] },
       skills: selection.selected.map((skill) => ({ id: skill.id, path: skill.path })),
       preferences: profile.settings?.codex ?? {},
+      hooks,
       mcp: mcpSelected ?? [],
       ...(prompt ? { prompt: prompt.text } : {})
     })
     : undefined
-  const omp = manifest.data.version === 2 && agent === "omp" && mode !== "describe"
+  const omp = manifest.data.version === 2 && agent === "omp" && (mode !== "describe" || hooks.length > 0)
     ? yield* composeOmp({
       viewRoot: context.viewRoot,
       target: { executable: target.executable, prefixArgs: target.prefixArgs ?? [] },
       grants: selection.selected.map((skill) => ({ name: skill.name, id: skill.id, path: skill.path })),
+      hookModules: yield* resolveHookModules(hooks, "omp"),
       mcp: mcpSelected ?? [],
       ...(prompt ? { prompt: prompt.text } : {})
     })
@@ -394,6 +414,7 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
         } satisfies McpPlan
     }),
     ...(composed ? { generated: composed.generated, launch: composed.launch, limitations: composed.limitations } : {}),
+    ...(hooks.length > 0 && agent !== "antigravity" && agent !== "hermes" ? { hooks: { selected: hooks, policy: hookPolicies[agent] } } : {}),
     ...(prompt ? { prompt: { ...prompt.description, delivery: PROMPT_DELIVERY[agent]! } } : {}),
     ...(codex && codex.nativeLinks.length > 0 ? { nativeLinks: codex.nativeLinks } : {}),
     ...(manifest.bindings !== undefined && manifest.origins !== undefined ? { pathOrigins: manifest.origins } : {}),

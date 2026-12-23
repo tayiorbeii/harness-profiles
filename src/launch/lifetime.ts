@@ -195,7 +195,7 @@ export const launchProfile = <E, R>(
   Effect.gen(function*() {
     const notReady = contributionReadiness(contribution)
     if (notReady) return yield* notReady
-    const checked = yield* Effect.fromResult(checkForwarded(plan.agent, forwarded))
+    const checked = yield* Effect.fromResult(checkForwarded(plan.agent, forwarded, Boolean(plan.hooks?.selected.length)))
     yield* Effect.fromResult(checkExecutable(contribution.replaceBaseArgs?.executable ?? plan.executable, process.platform))
     const session = yield* ompSessionScope(plan, checked)
     const invocationPlan = session === null ? plan : { ...plan, cwd: session.cwd }

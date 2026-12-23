@@ -40,7 +40,11 @@ export const PlanCode = Schema.Literals([
   "PLAN_STATE_OVERLAP",
   "PLAN_CWD_INVALID",
   "PLAN_PROMPT_UNREADABLE",
-  "PLAN_PROMPT_INVALID"
+  "PLAN_PROMPT_INVALID",
+  "PLAN_HOOK_COMMAND",
+  "PLAN_HOOK_EVENT",
+  "PLAN_HOOK_VERSION",
+  "PLAN_HOOK_UNSUPPORTED"
 ])
 export class PlanError extends Schema.TaggedError<PlanError>()("PlanError", {
   code: PlanCode,

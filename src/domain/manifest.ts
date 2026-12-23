@@ -3,7 +3,8 @@
  * `validate` (src/manifest.js), plus the Effect loader over FileSystem.
  * Manifest v2 adds the native-context fragments: `native.pi` identity policy
  * (manifest level and per profile, profile wins field by field), `mcp` server
- * definitions and base selection, per-profile `mcp` add/exclude. A v2 Pi
+ * definitions and base selection, per-profile `mcp` add/exclude, and analogous
+ * hook definitions and grants. A v2 Pi
  * profile shares the base native identity by default; v1 files keep v0.1
  * semantics (private native root) and may not use v2 fields.
  *
@@ -12,6 +13,7 @@
  */
 import { Effect, FileSystem, Result, Schema } from "effect"
 import * as path from "node:path"
+import { HookCatalog, HookSelection, unknownHookIds } from "./hooks.ts"
 import { ManifestError } from "./errors.ts"
 import { describeIssue } from "./issues.ts"
 import { applyBindings, type LoadedBindings, loadBindings, manifestOrigins, SelectedBindings, type ValueOrigin } from "./bindings.ts"
@@ -161,6 +163,7 @@ export const Profile = object("profile", {
   })),
   /** v2: profile MCP selection relative to the manifest `mcp.base`. */
   mcp: Schema.optionalKey(McpProfileSelection),
+  hooks: Schema.optionalKey(HookSelection),
   /** v2: per-profile native-context policy overrides. */
   native: Schema.optionalKey(NativePolicy),
   /** v2: the profile's system prompt, appended to each harness's default context. */
@@ -210,6 +213,7 @@ export const ManifestData = object("manifest", {
   targets: Targets,
   /** v2: reviewed MCP server definitions and the base selection. */
   mcp: Schema.optionalKey(McpSelection),
+  hooks: Schema.optionalKey(HookCatalog),
   /** v2: manifest-level native-context policy. */
   native: Schema.optionalKey(NativePolicy)
 }).check(Schema.makeFilter((data) => [
@@ -228,11 +232,14 @@ export const ManifestData = object("manifest", {
       ? [{ path: ["profiles", id, "authoring", "source"], issue: "authoring source has no draftRoot" }]
       : []
   ),
+  ...unknownHookIds(data.hooks, data.hooks?.base ?? []).map((id) => ({ path: ["hooks", "base"], issue: `unknown hook: ${id}` })),
+  ...Object.entries(data.profiles).flatMap(([id, profile]) => (["add", "exclude"] as const).flatMap((kind) =>
+    unknownHookIds(data.hooks, profile.hooks?.[kind] ?? []).map((hook) => ({ path: ["profiles", id, "hooks", kind], issue: `unknown hook: ${hook}` })))),
   ...(data.version === 1
     ? [
-      ...(["mcp", "native"] as const).filter((key) => data[key] !== undefined).map((key) => ({ path: [key], issue: "requires manifest version 2" })),
+      ...(["mcp", "native", "hooks"] as const).filter((key) => data[key] !== undefined).map((key) => ({ path: [key], issue: "requires manifest version 2" })),
       ...Object.entries(data.profiles).flatMap(([id, profile]) => [
-        ...(["mcp", "native", "authoring", "prompt"] as const).filter((key) => profile[key] !== undefined)
+        ...(["mcp", "native", "authoring", "prompt", "hooks"] as const).filter((key) => profile[key] !== undefined)
           .map((key) => ({ path: ["profiles", id, key], issue: "requires manifest version 2" })),
         ...(["claude", "codex"] as const).filter((key) => profile.settings?.[key] !== undefined)
           .map((key) => ({ path: ["profiles", id, "settings", key], issue: "requires manifest version 2" }))
