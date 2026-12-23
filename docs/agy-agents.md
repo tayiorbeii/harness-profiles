@@ -29,7 +29,7 @@ No skills, credentials, model configuration, permission settings, hooks, plugins
 
 ## Scope and safe re-runs
 
-This export is **not strict curation**: native ambient skills, rules, plugins, project instructions, and MCP servers can still be visible. A profile with any effective MCP grants is refused before writes, because this bridge cannot translate them. The hprof manifest and its supported launch targets remain unchanged.
+This export is **not strict curation**: native ambient skills, rules, plugins, project instructions, and MCP servers can still be visible. The bridge refuses effective MCP grants and Antigravity hook grants before writes. Native hooks belong to a workspace, user or plugin, and custom-agent frontmatter has no hook field. The hprof manifest and its supported launch targets remain unchanged.
 
 The entire selection is resolved and checked for collisions before any agent is written. Existing native folder agents, symlinks, unowned files, and locally modified generated files are refused. A checksum is an ownership/drift marker, not a security boundary. Byte-identical re-runs do not rewrite files. Changed agents are written to a temporary file and atomically renamed; a crash leaves either the old or new complete agent. A partially completed multi-profile run can be re-run. Same-user concurrent editors are not coordinated by a lock.
 

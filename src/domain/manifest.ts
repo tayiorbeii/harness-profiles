@@ -3,7 +3,8 @@
  * `validate` (src/manifest.js), plus the Effect loader over FileSystem.
  * Manifest v2 adds the native-context fragments: `native.pi` identity policy
  * (manifest level and per profile, profile wins field by field), `mcp` server
- * definitions and base selection, per-profile `mcp` add/exclude. A v2 Pi
+ * definitions and base selection, per-profile `mcp` add/exclude, and analogous
+ * hook definitions and grants. A v2 Pi
  * profile shares the base native identity by default; v1 files keep v0.1
  * semantics (private native root) and may not use v2 fields.
  *

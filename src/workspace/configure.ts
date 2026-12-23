@@ -4,7 +4,7 @@ import { Effect, FileSystem } from "effect"
 import { isPlatformError } from "effect/PlatformError"
 import * as path from "node:path"
 import { fromPlatformError } from "../domain/errors.ts"
-import { applyBindings, PROMPT_SLOTS, validateBindings } from "../domain/bindings.ts"
+import { applyBindings, hookPathSlots, PROMPT_SLOTS, validateBindings } from "../domain/bindings.ts"
 import { AgentIds, loadManifest, validateManifestData, type AgentId, type Manifest } from "../domain/manifest.ts"
 import { capabilityFor, planProfile, viewContext, type Plan } from "../domain/plan.ts"
 import { resolveProfile } from "../domain/skills.ts"
@@ -56,6 +56,7 @@ export const targetReport = Effect.fnUntraced(function*(manifest: Manifest, prof
     rows.push({ agent, status: capability.selection === "strict" ? "ready" : "works with limitations",
       explanation: [...(result.plan.limitations ?? capability.limitations), "Planning checks only; model execution has not been tested."].join(" "),
       enabled: manifest.data.profiles[profile]!.agents === undefined || consent !== undefined,
+      ...(result.plan.hooks ? { hooks: result.plan.hooks.selected.map((hook) => hook.id) } : {}),
       consentRequired: false })
   }
   return rows
@@ -87,6 +88,12 @@ export const previewConfiguration = Effect.fnUntraced(function*(file: string, pr
       for (const harness of ["pi", "claude", "codex", "omp"]) if (profile.prompt[harness] && Object.keys(profile.prompt[harness]).length === 0) delete profile.prompt[harness]
       if (Object.keys(profile.prompt).length === 0) delete profile.prompt
     }
+    for (const [, , id, key] of hookPathSlots(next, (leaf) => leaf !== undefined)) {
+      const local = next.hooks.definitions[id]
+      if (input.hooks?.definitions?.[id]?.[key] !== null) delete local[key]
+      if (Object.keys(local).length === 0) delete next.hooks.definitions[id]
+    }
+    if (next.hooks && Object.keys(next.hooks.definitions).length === 0) delete next.hooks
     const binding = yield* Effect.fromResult(validateBindings(next))
     const resolved = yield* Effect.fromResult(applyBindings(input, binding, `bindings:${original.bindings.file}#${original.bindings.host}`))
     input = resolved.data

@@ -1,6 +1,6 @@
 import { Result } from "effect"
 import { PlanError } from "../../domain/errors.ts"
-import { shellHookCommand, type SelectedHook } from "../../domain/hooks.ts"
+import { shellHookCommand, type SelectedCommandHook } from "../../domain/hooks.ts"
 
 const VERSIONS = ["0.171.0", "0.179.0"]
 const MATCHED = new Set(["SessionStart", "PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SubagentStart", "SubagentStop", "SessionEnd"])
@@ -9,7 +9,7 @@ const EVENTS = new Set([...MATCHED, "UserPromptSubmit", "Stop", "Interrupt"])
 export const CODEX_HOOK_POLICY =
   "Codex session config in the private CODEX_HOME. Native review is required for new or changed hooks (/hooks); native managed policy and trusted project hooks still apply."
 
-export const codexHookArgs = (hooks: ReadonlyArray<SelectedHook>, version: string | null): Result.Result<ReadonlyArray<string>, PlanError> => {
+export const codexHookArgs = (hooks: ReadonlyArray<SelectedCommandHook>, version: string | null): Result.Result<ReadonlyArray<string>, PlanError> => {
   if (hooks.length === 0) return Result.succeed([])
   if (process.platform === "win32" || version === null || !VERSIONS.includes(version)) {
     return Result.fail(new PlanError({

@@ -6,9 +6,10 @@ import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { stringify } from "yaml"
+import { AGY_HOOK_REFUSAL, selectHooks, type HookCatalog, type HookSelection } from "../src/domain/hooks.ts"
 import { renderT3AgyShim } from "../src/integrations/t3/agy.ts"
 
-type Profile = { purpose: string; mcp?: { add?: string[]; exclude?: string[] } }
+type Profile = { purpose: string; hooks?: HookSelection; mcp?: { add?: string[]; exclude?: string[] } }
 type Selected = { path: string }
 /**
  * Antigravity gives an agent without `tools` only a small read-only default set (no shell, edit or
@@ -47,7 +48,7 @@ function main() {
   const registration = resolve(process.env.HPROF_CONFIG ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "hprof", "default.json"))
   const manifest = resolve(values.manifest ?? JSON.parse(readFileSync(registration, "utf8")).manifest)
   const data = JSON.parse(readFileSync(manifest, "utf8")) as {
-    profiles: Record<string, Profile>; mcp?: { base?: string[] }
+    profiles: Record<string, Profile>; hooks?: HookCatalog; mcp?: { base?: string[] }
   }
   const names = values.all ? Object.keys(data.profiles) : [...new Set(values.profile)]
   const agentsDir = resolve(values["agents-dir"] ?? join(homedir(), ".gemini", "config", "agents"))
@@ -67,6 +68,8 @@ function main() {
       : [process.execPath, resolve(import.meta.dir, "../src/main.ts")]
     const r = Bun.spawnSync([...command, "resolve", manifest, name, "--json"], { stdout: "pipe", stderr: "pipe" })
     if (r.exitCode !== 0) throw new Error(`${name}: hprof resolve failed; run it directly for diagnostics`)
+    const hooks = selectHooks(data.hooks, profile.hooks, "antigravity")
+    if (hooks.length) throw new Error(`${name}: PLAN_HOOK_UNSUPPORTED. ${AGY_HOOK_REFUSAL} Selected: ${hooks.map((hook) => hook.id).join(", ")}.`)
     const skills = (JSON.parse(r.stdout.toString()) as { selected: Selected[] }).selected.map(s => s.path)
     const metadata = stringify({ name, description: profile.purpose, mainAgent: true, subagent: false, tools: [...AGY_TOOLS], skills })
     const body = `---\n${metadata}---\n\n# System Prompt\n\n${profile.purpose}\n\nUse the configured profile skills when relevant. Resolve skill-relative references from each canonical skill directory.\n`

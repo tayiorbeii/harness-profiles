@@ -26,8 +26,9 @@ import {
   resolvePiPolicy
 } from "./pi/context.ts"
 import { PI_MCP_MODULE, piMcpLaunchContribution, requiredEnvNames, type SelectedMcpServer } from "./pi/mcp.ts"
+import { CLAUDE_HOOK_POLICY, claudeHookSettings } from "./claude/hooks.ts"
 import { claudeMcpLaunchContribution } from "./claude/mcp.ts"
-import type { SelectedHook } from "../domain/hooks.ts"
+import { checkHookCommands, hookError, resolveHookModules, type SelectedHook } from "../domain/hooks.ts"
 import { codexHookArgs, CODEX_HOOK_POLICY } from "./codex/hooks.ts"
 import { renderCodexMcpOverlays } from "./codex/mcp.ts"
 import { describeOmpContext, type OmpContextDescription, type OmpGrant, OmpContextError, ompLaunchContribution, OMP_PROMPT_NOTICE, ompWindowsCommandLineIssue } from "./omp/context.ts"
@@ -74,11 +75,14 @@ export const EdgeEnvironment: Context.Reference<NativeEdgeEnv> = Context.Referen
  * Reads a native CLI's version for the tested-version report (Claude Code, Codex, OMP).
  * Default: run `<executable> [...prefixArgs] --version` with PATH/TMPDIR and a
  * throwaway HOME (removed afterwards), no shell, 15 s timeout; the first x.y.z in
- * stdout, or null. The OMP probe requires a single version record, including
- * any prerelease or build suffix. Tests can provide another reader.
+ * stdout, or null. OMP retains any prerelease/build suffix, and hook
+ * qualification checks complete stable records for Pi and Codex. Tests can
+ * provide another reader.
  */
+type NativeVersionFormat = "omp" | "codex-hooks" | "pi-hooks"
+
 export interface NativeVersionService {
-  readonly read: (executable: string, prefixArgs: ReadonlyArray<string>, format?: "omp") => Effect.Effect<string | null>
+  readonly read: (executable: string, prefixArgs: ReadonlyArray<string>, format?: NativeVersionFormat) => Effect.Effect<string | null>
 }
 /** Run with PATH/TMPDIR, a throwaway HOME and that HOME as cwd: reading a version never touches the user's native config or cwd. */
 const execFileText = (file: string, args: ReadonlyArray<string>) =>
@@ -100,10 +104,13 @@ const execFileText = (file: string, args: ReadonlyArray<string>) =>
 export const NativeVersion: Context.Reference<NativeVersionService> = Context.Reference<NativeVersionService>("hprof/NativeVersion", {
   defaultValue: () => ({
     read: (executable, prefixArgs, format) => {
-      const version = format === "omp"
-        ? /^(?:omp\/)?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/
-        : /\b(\d+\.\d+\.\d+)\b/
-      return Effect.map(execFileText(executable, [...prefixArgs, "--version"]), (out) => out === null ? null : version.exec(out.trim())?.[1] ?? null)
+      const patterns = {
+        omp: /^(?:omp\/)?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/,
+        "codex-hooks": /^codex-cli (\d+\.\d+\.\d+)$/,
+        "pi-hooks": /^(\d+\.\d+\.\d+)$/
+      }
+      const pattern = format === undefined ? /\b(\d+\.\d+\.\d+)\b/ : patterns[format]
+      return Effect.map(execFileText(executable, [...prefixArgs, "--version"]), (out) => out === null ? null : pattern.exec(out.trim())?.[1] ?? null)
     }
   })
 })
@@ -158,6 +165,7 @@ export interface PiCompositionInput {
   readonly target: { readonly executable: string; readonly prefixArgs: ReadonlyArray<string> }
   readonly skills: ReadonlyArray<string>
   readonly mcp: ReadonlyArray<SelectedMcpServer>
+  readonly hooks?: ReadonlyArray<SelectedHook>
   readonly preferences: PiProfilePreferences & { readonly quietStartup?: boolean | "header" }
   /** `caller`: selected stdio MCP servers stay in the caller-owned process group (T3 session host only). */
   readonly mcpProcessGroup?: "caller"
@@ -172,6 +180,12 @@ export const composePi = Effect.fnUntraced(function*(input: PiCompositionInput) 
   const facts = yield* inspectPiContext(policy, env)
   const nativeContext = describePiContext(policy, facts, input.preferences, input.privateRoot)
   const sdkHost = nativeContext.route === "sdk-host"
+  const hookModules = yield* resolveHookModules(input.hooks ?? [], "pi")
+  if (hookModules.length > 0) {
+    const versions = yield* NativeVersion
+    const version = sdkHost ? nativeContext.runtime.version : yield* versions.read(input.target.executable, input.target.prefixArgs, "pi-hooks")
+    if (version !== "1.4.0") return yield* hookError("PLAN_HOOK_VERSION", `Pi hook modules are qualified on 1.4.0; detected ${version ?? "unknown"}`)
+  }
   const mcpAgentDir = nativeContext.route === "base-agent-dir" && nativeContext.base.agentDir !== null ? nativeContext.base.agentDir : input.privateRoot
   const mcp = piMcpLaunchContribution(input.mcp, {
     profileId: input.profileId,
@@ -191,6 +205,7 @@ export const composePi = Effect.fnUntraced(function*(input: PiCompositionInput) 
     skills: input.skills,
     mcp: { extensions: mcpExtensions, builtins: mcp.builtins },
     profilePreferences: input.preferences,
+    hookModules,
     ...(input.prompt === undefined ? {} : { prompt: input.prompt })
   })
   const limitations = [...nativeContext.limitations, ...mcp.limitations, ...mcp.oauthServers.map((server) => server.readiness)]
@@ -246,6 +261,7 @@ export interface ClaudeCompositionInput {
   readonly target: { readonly executable: string; readonly prefixArgs: ReadonlyArray<string> }
   readonly preferences: ClaudePreferences
   readonly mcp: ReadonlyArray<SelectedMcpServer>
+  readonly hooks?: ReadonlyArray<SelectedHook>
   /** Resolved profile prompt text (domain/prompt.ts), appended to Claude Code's default prompt. */
   readonly prompt?: string
 }
@@ -258,8 +274,12 @@ export const composeClaude = Effect.fnUntraced(function*(input: ClaudeCompositio
   const version = yield* versions.read(input.target.executable, input.target.prefixArgs)
   const nativeContext = describeClaudeContext(policy, facts, input.preferences, input.privateRoot, version)
   const mcp = yield* Effect.fromResult(claudeMcpLaunchContribution(input.mcp))
-  const limitations = [...nativeContext.limitations, ...mcp.limitations]
+  const baseLimitations = [...nativeContext.limitations, ...mcp.limitations]
+  const commands = yield* checkHookCommands(input.hooks ?? [])
+  const hooks = yield* Effect.fromResult(claudeHookSettings(commands, version))
+  const limitations = hooks === undefined ? baseLimitations : [...baseLimitations, CLAUDE_HOOK_POLICY]
   const contribution = claudeLaunchContribution(nativeContext, {
+    ...(hooks === undefined ? {} : { hooks }),
     target: input.target,
     profileId: input.profileId,
     mcp: { args: mcp.args, generated: mcp.generated, envNames: mcp.requiredEnv },
@@ -311,10 +331,11 @@ export const composeCodex = Effect.fnUntraced(function*(input: CodexCompositionI
   const versions = yield* NativeVersion
   const policy: CodexContextPolicy = { ...input.manifestPolicy, ...input.profilePolicy }
   const facts = yield* inspectCodexContext(policy, env, input.privateRoot)
-  const version = yield* versions.read(input.target.executable, input.target.prefixArgs)
+  const version = yield* versions.read(input.target.executable, input.target.prefixArgs, input.hooks?.length ? "codex-hooks" : undefined)
   const nativeContext = describeCodexContext(policy, facts, input.preferences, input.privateRoot, version)
   const overlays = yield* Effect.fromResult(renderCodexMcpOverlays(input.mcp))
-  const hookArgs = yield* Effect.fromResult(codexHookArgs(input.hooks ?? [], version))
+  const hooks = yield* checkHookCommands(input.hooks ?? [])
+  const hookArgs = yield* Effect.fromResult(codexHookArgs(hooks, version))
   const limitations = [...nativeContext.limitations, CODEX_PRIVATE_HOME_MCP, ...(hookArgs.length ? [CODEX_HOOK_POLICY] : [])]
   const contribution = codexLaunchContribution(nativeContext, facts, {
     target: input.target,
@@ -354,13 +375,18 @@ export const composeOmp = Effect.fnUntraced(function*(input: {
   readonly platform?: NodeJS.Platform
   readonly grants: ReadonlyArray<OmpGrant>
   readonly mcp: ReadonlyArray<SelectedMcpServer>
+  readonly hookModules?: ReadonlyArray<string>
   /** Resolved profile prompt text (domain/prompt.ts), appended to OMP's default prompt. */
   readonly prompt?: string
 }) {
   const versions = yield* NativeVersion
   const version = yield* versions.read(input.target.executable, input.target.prefixArgs, "omp")
   const nativeContext = describeOmpContext({ grants: input.grants, mcpRequested: input.mcp.map((s) => s.name), version })
-  const contribution = Result.flatMap(ompLaunchContribution(nativeContext, input.target, input.prompt), (launch) => {
+  const hookModules = input.hookModules ?? []
+  if (hookModules.length > 0 && version !== "19.4.1") {
+    return yield* hookError("PLAN_HOOK_VERSION", `OMP --hook is qualified on 19.4.1; detected ${version ?? "unknown"}`)
+  }
+  const contribution = Result.flatMap(ompLaunchContribution(nativeContext, input.target, input.prompt, hookModules), (launch) => {
     if ((input.platform ?? process.platform) !== "win32") return Result.succeed(launch)
     // The final generation id is a 64-character hexadecimal hash. A
     // placeholder of the same shape has the same Windows quoting cost.

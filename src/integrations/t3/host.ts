@@ -48,6 +48,7 @@ import { pathToFileURL } from "node:url"
 import { isAbsoluteWithoutTraversal } from "../../domain/paths.ts"
 import { childEnvironment, defaultContribution } from "../../launch/invocation.ts"
 import { type NativeOutcome, observeCallerGroupSignals, spawnCallerGroupChild } from "../../launch/lifetime.ts"
+import { selectHooks } from "../../domain/hooks.ts"
 import { composePi } from "../../native/compose.ts"
 import { TESTED_PI_HOST_VERSIONS } from "../../native/pi/context.ts"
 import { PI_HOST_CONFIG_FILE } from "../../native/pi/context-host.ts"
@@ -210,6 +211,11 @@ export const runT3Host = Effect.fnUntraced(function*(manifest: Manifest, invocat
   const sessionsDir = t3StatePath(context.stateRoot, segments.sessions)
   const ownersDir = t3StatePath(context.stateRoot, segments.owners)
   const persistent = admitted.sessions.kind !== "memory"
+  const sessionHooks = persistent && admitted.providerModules ? selectHooks(manifest.data.hooks, definition.hooks, "pi") : []
+  if (variant === "claude-bridge" && persistent && admitted.providerModules &&
+      selectHooks(manifest.data.hooks, definition.hooks, "claude").length > 0) {
+    return yield* t3Error("T3_BRIDGE_UNQUALIFIED", "the Pi Claude bridge cannot project Claude Code hook grants; use the ordinary hprof Claude Code launch")
+  }
   const agentDir = path.join(root, "agent")
   const hostDir = path.join(root, "host")
   const composition = yield* composePi({
@@ -222,6 +228,7 @@ export const runT3Host = Effect.fnUntraced(function*(manifest: Manifest, invocat
     // Probes and the CLI fork never start or authenticate MCP servers.
     mcp: mcpSelected,
     preferences: definition.settings?.pi ?? {},
+    hooks: sessionHooks,
     mcpProcessGroup: "caller"
   })
   if ("refused" in composition.launch) {

@@ -70,7 +70,13 @@ export const LocalBindings = strict({
     executable: Schema.optionalKey(Local),
     prefixArgs: Schema.optionalKey(Schema.Array(Schema.String).annotate({ message: `${LOCAL_ONLY}: prefixArgs must be literal strings` }))
   }))),
-  native: Schema.optionalKey(NativeLocal)
+  native: Schema.optionalKey(NativeLocal),
+  hooks: Schema.optionalKey(strict({
+    definitions: Schema.Record(Schema.String, strict({
+      command: Schema.optionalKey(Local),
+      module: Schema.optionalKey(Local)
+    })).check(Schema.makeFilter((record) => Object.keys(record).every(isIdentifier) || "unsafe hook id"))
+  }))
 })
 export type LocalBindings = typeof LocalBindings.Type
 
@@ -127,6 +133,17 @@ const promptSlotsOf = (data: Json, value: (leaf: unknown) => boolean): Array<Rea
 const at = (root: unknown, segments: ReadonlyArray<string>): unknown =>
   segments.reduce<unknown>((node, key) => (isObject(node) && Object.hasOwn(node, key) ? node[key] : undefined), root)
 
+const HOOK_PATH_KEYS = ["command", "module"] as const
+const isHookSlot = (segments: ReadonlyArray<string>) => segments[0] === "hooks" && segments[1] === "definitions"
+type HookPathSlot = readonly ["hooks", "definitions", string, typeof HOOK_PATH_KEYS[number]]
+export const hookPathSlots = (data: unknown, value: (leaf: unknown) => boolean): ReadonlyArray<HookPathSlot> => {
+  const definitions = at(data, ["hooks", "definitions"])
+  return isObject(definitions)
+    ? Object.keys(definitions).flatMap((id) => HOOK_PATH_KEYS.map((key): HookPathSlot => ["hooks", "definitions", id, key])
+      .filter((segments) => value(at(data, segments))))
+    : []
+}
+
 const moduleSlot = ["pi", "providerModules"] as const
 const nativeScopes = (data: Json): ReadonlyArray<ReadonlyArray<string>> => [
   ["native"], ...Object.keys(isObject(data.profiles) ? data.profiles : {}).map((id) => ["profiles", id, "native"])
@@ -147,7 +164,7 @@ const presentSlots = (data: Json): Array<ReadonlyArray<string>> => {
     if (at(data, ["profiles", id, "cwd"]) !== ".") consider(["profiles", id, "cwd"])
     for (const slot of NATIVE_SLOTS) consider(["profiles", id, "native", ...slot])
   }
-  out.push(...promptSlotsOf(data, (leaf) => leaf !== undefined && leaf !== null))
+  out.push(...promptSlotsOf(data, (leaf) => leaf !== undefined && leaf !== null), ...hookPathSlots(data, (leaf) => leaf !== undefined && leaf !== null))
   for (const id of Object.keys(isObject(data.targets) ? data.targets : {})) for (const key of ["executable", "prefixArgs"]) consider(["targets", id, key])
   for (const slot of NATIVE_SLOTS) consider(["native", ...slot])
   return out
@@ -160,7 +177,8 @@ const requiredSlots = (data: Json): Array<ReadonlyArray<string>> => [
   ...Object.keys(isObject(data.profiles) ? data.profiles : {}).map((id) => ["profiles", id, "cwd"]),
   ...Object.keys(isObject(data.targets) ? data.targets : {}).map((id) => ["targets", id, "executable"]),
   // A prompt file declared as bound elsewhere (null) must be bound.
-  ...promptSlotsOf(data, (leaf) => leaf === null)
+  ...promptSlotsOf(data, (leaf) => leaf === null),
+  ...hookPathSlots(data, (leaf) => leaf === null)
 ]
 
 /** Leaf assignments a bindings file makes, as manifest paths. */
@@ -187,13 +205,15 @@ const assignments = (bindings: LocalBindings): Array<readonly [ReadonlyArray<str
   for (const [id, target] of Object.entries(bindings.targets ?? {})) {
     for (const key of ["executable", "prefixArgs"] as const) if (target[key] !== undefined) out.push([["targets", id, key], target[key]])
   }
+  for (const slot of hookPathSlots(bindings, (leaf) => leaf !== undefined)) out.push([slot, at(bindings, slot)])
   native(["native"], bindings.native)
   return out
 }
 
 /** The declared entity a binding attaches to (source, profile or target id must exist). */
 const entityOf = (segments: ReadonlyArray<string>): ReadonlyArray<string> | undefined =>
-  ["sources", "profiles", "targets"].includes(segments[0]!) ? segments.slice(0, 2) : undefined
+  isHookSlot(segments) ? segments.slice(0, 3)
+    : ["sources", "profiles", "targets"].includes(segments[0]!) ? segments.slice(0, 2) : undefined
 
 const assign = (root: Json, segments: ReadonlyArray<string>, value: unknown) => {
   let node = root
@@ -234,7 +254,10 @@ export const applyBindings = (manifest: unknown, bindings: LocalBindings, origin
       return Result.fail(bindingsError("BINDINGS_UNKNOWN_ID", `bindings name ${pointer(entity)}, which the manifest does not declare`))
     }
     const existing = at(manifest, segments)
-    if (existing !== undefined && !(existing === null && isPromptSlot(segments))) {
+    if (isHookSlot(segments) && existing === undefined) {
+      return Result.fail(bindingsError("BINDINGS_UNKNOWN_ID", `${pointer(segments)} must name a declared hook path slot`))
+    }
+    if (existing !== undefined && !(existing === null && (isPromptSlot(segments) || isHookSlot(segments)))) {
       return Result.fail(bindingsError("BINDINGS_AMBIGUOUS", `${pointer(segments)} is set in both the manifest and the bindings; keep exactly one`))
     }
     assign(data, segments, value)
@@ -275,7 +298,7 @@ export const splitManifest = (manifest: unknown, host: string): { readonly porta
   for (const slot of presentSlots(manifest)) {
     assign(bindings, slot, at(manifest, slot))
     const parent = at(portable, slot.slice(0, -1)) as Json
-    if (isPromptSlot(slot)) parent[slot.at(-1)!] = null
+    if (isPromptSlot(slot) || isHookSlot(slot)) parent[slot.at(-1)!] = null
     else delete parent[slot.at(-1)!]
   }
   for (const scope of nativeScopes(portable)) {

@@ -106,8 +106,11 @@ export const checkForwarded = (agent: AgentId, args: ReadonlyArray<string>, prof
       if (name === "--ignore-user-config" || name === "--dangerously-bypass-hook-trust") {
         return refuse(agent, name, "Codex must use its native review decisions for the profile hooks")
       }
-      if (name === "--disable" && ["hooks", "codex_hooks"].includes(values[0] ?? "") ||
-          (name === "-c" || name === "--config") && /^(?:hooks|bypass_hook_trust|features(?:\.(?:hooks|codex_hooks))?)(?:\.|$)/.test(values[0]?.split("=", 1)[0]?.trim() ?? "")) {
+      const value = values[0] ?? ""
+      const key = value.slice(0, value.indexOf("=")).trim()
+      const overridesHooks = key === "features" || /^(?:hooks|bypass_hook_trust|features\.(?:hooks|codex_hooks))(?:\.|$)/.test(key)
+      if ((name === "--disable" && ["hooks", "codex_hooks"].includes(value)) ||
+          ((name === "-c" || name === "--config") && overridesHooks)) {
         return refuse(agent, name, "the profile supplies Codex hooks; change the manifest or use /hooks for native review and enablement")
       }
     }

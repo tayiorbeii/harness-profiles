@@ -31,11 +31,12 @@ export const setupCommand = Command.make("setup", {
   piPackage: Flag.String("pi-package").pipe(Flag.optional, Flag.withDescription("Existing Pi SDK package root (absolute)")),
   piNode: Flag.String("pi-node").pipe(Flag.optional, Flag.withDescription("Existing Node executable for the Pi SDK host (absolute)")),
   piProviders: Flag.String("pi-provider").pipe(Flag.atLeast(0), Flag.withDescription("Explicit [profile/]module-id=/installed/module mapping (repeatable)")),
+  hooks: Flag.String("hook").pipe(Flag.atLeast(0), Flag.withDescription("Bind a declared hook-id=/absolute/installed/hook (repeatable)")),
   stateRoot: Flag.String("state-root").pipe(Flag.withDefault(path.join(os.homedir(), ".local/state/hprof"))),
   write: Flag.String("write").pipe(Flag.optional, Flag.withDescription("Create a NEW .local.json bindings file after approval")),
   ...approvalFlags
-}, ({ manifest, roots, only, sources, piPackage, piNode, piProviders, stateRoot, write, apply, expect, json }) => Effect.gen(function*() {
+}, ({ manifest, roots, only, sources, piPackage, piNode, piProviders, hooks, stateRoot, write, apply, expect, json }) => Effect.gen(function*() {
   const preview = yield* previewSetup(manifest, { roots, includeDefaults: !only, sources, stateRoot, host: process.env.HPROF_HOST ?? os.hostname(),
-    piPackage: Option.getOrUndefined(piPackage), piNode: Option.getOrUndefined(piNode), piProviders })
+    piPackage: Option.getOrUndefined(piPackage), piNode: Option.getOrUndefined(piNode), piProviders, hooks })
   yield* show(json, apply ? yield* writeSetup(preview, Option.getOrUndefined(expect) ?? "", Option.getOrUndefined(write) ?? "") : preview)
 }).pipe(renderFailures(json ? "json" : "human"))).pipe(Command.withDescription("Discover/propose local bindings after cloning configuration; report missing skills/agents without acquiring or changing grants"))

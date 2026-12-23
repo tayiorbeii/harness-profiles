@@ -167,7 +167,8 @@ export const ompLaunchContribution = (
   description: OmpContextDescription,
   target: { readonly executable: string; readonly prefixArgs: ReadonlyArray<string> },
   /** Resolved profile prompt text, delivered literally without further reads. */
-  prompt?: string
+  prompt?: string,
+  hooks: ReadonlyArray<string> = []
 ): Result.Result<OmpLaunchContribution, OmpContextError> => {
   switch (description.readiness) {
     case "ready": {
@@ -190,7 +191,7 @@ export const ompLaunchContribution = (
         executable: target.executable,
         // Explicit launch keeps OMP from hoisting a forwarded prompt word into
         // a different subcommand and dropping the curated launch flags.
-        args: [...target.prefixArgs, ...(prompt === undefined ? [] : ["launch"]), "--config", { generated: OMP_OVERLAY_FILE }, description.filter, ...promptArgs],
+        args: [...target.prefixArgs, ...(prompt === undefined && hooks.length === 0 ? [] : ["launch"]), "--config", { generated: OMP_OVERLAY_FILE }, description.filter, ...promptArgs, ...hooks.flatMap((file) => ["--hook", file])],
         generated: [],
         env: {},
         envNames: []

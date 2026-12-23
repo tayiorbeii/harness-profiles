@@ -523,6 +523,7 @@ export interface PiLaunchInput {
   /** Selected skill ids; linked by the view module at `<generation>/skills/<id>`. */
   readonly skills: ReadonlyArray<string>
   readonly mcp?: PiMcpInput
+  readonly hookModules?: ReadonlyArray<string>
   /** Profile `settings.pi` (explicit preferences). */
   readonly profilePreferences: PiProfilePreferences & { readonly quietStartup?: boolean | "header" }
   /** Resolved profile prompt text: written to {@link PROFILE_PROMPT_FILE} and appended after Pi's default prompt. */
@@ -592,6 +593,7 @@ export const piLaunchContribution = (description: PiContextDescription, input: P
   if (error) return Result.fail(error)
   // The readiness gate above rejects every unbound module.
   const providerPaths = description.providerModules.map((m) => m.path!)
+  const extensionPaths = [...providerPaths, ...(input.hookModules ?? []).filter((file) => !providerPaths.includes(file))]
   const mcpExtensions = input.mcp?.extensions ?? []
   const skillPath = (id: string) => ({ generated: `skills/${id}` })
   const explicit = Object.fromEntries(INHERITED_PREFERENCE_KEYS.flatMap((k) => (input.profilePreferences[k] !== undefined ? [[k, input.profilePreferences[k]]] : [])))
@@ -611,7 +613,7 @@ export const piLaunchContribution = (description: PiContextDescription, input: P
       runtimeSettingsDir: path.join(description.privateAgentDir, PI_RUNTIME_SETTINGS_DIRECTORY),
       sessionDir: path.join(description.privateAgentDir, "sessions"),
       skills: input.skills.map((id) => `skills/${id}`),
-      extensions: [...providerPaths],
+      extensions: extensionPaths,
       /** The profile's MCP module(s) and the builtins they need; the host skips both under `--no-mcp`. */
       mcpExtensions: mcpExtensions.map((e) => (typeof e === "string" ? e : e.generated)),
       mcpBuiltins: [...(input.mcp?.builtins ?? [])],
@@ -634,7 +636,7 @@ export const piLaunchContribution = (description: PiContextDescription, input: P
 
   const resources: Array<LaunchArg> = [...CURATED_FLAGS]
   for (const id of input.skills) resources.push("--skill", skillPath(id))
-  for (const module of providerPaths) resources.push("-e", module)
+  for (const module of extensionPaths) resources.push("-e", module)
   // Pi's own --no-mcp only disables builtin:mcp; the profile's servers come from these modules.
   const conditionalArgs = mcpExtensions.length === 0 ? [] : [{ omitWhen: "--no-mcp", args: mcpExtensions.flatMap((module) => ["-e", module]) }]
   const target = { executable: input.target.executable, prefix: [...input.target.prefixArgs] }
