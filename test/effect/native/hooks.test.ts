@@ -143,6 +143,14 @@ test.skipIf(process.platform === "win32")("Pi and OMP project selected modules t
   }
 })
 
+test("modules can be any JavaScript or TypeScript file", () => {
+  const f = codexFixture()
+  for (const [ext, tag] of [["mjs", "Success"], ["cts", "Success"], ["ts", "Success"], ["py", "Failure"], ["json", "Failure"]] as const) {
+    f.data.hooks.definitions.active = { agent: "pi", module: `/opt/hook.${ext}` }
+    expect(validateManifestData(f.data)._tag).toBe(tag)
+  }
+})
+
 test.skipIf(process.platform === "win32")("Claude settings and Hermes read-only export contain only their selected command groups", async () => {
   const f = fixture()
   f.data.version = 2
@@ -228,10 +236,12 @@ test("native event names, regular expressions, long timeouts and handler fields 
     FutureEvent: [{ matcher: more.matcher, hooks: [{ type: "command", command: "'/opt/my hook'", timeout: 3600, ...more.options }] }]
   })
   expect(ok(hermesHookFragment([
-    command("hermes", "future_event", { matcher: "read_.*", options: { fail_closed: true } }), command("hermes", "pre_tool_call", { matcher: "*" })
+    command("hermes", "on_tool_start", { matcher: "read_.*", options: { fail_closed: true } }), command("hermes", "pre_tool_call", { matcher: "*" }),
+    command("hermes", "future_event")
   ], "linux"))).toEqual({
-    future_event: [{ command: "'/opt/my hook'", matcher: "^(?:read_.*)$", fail_closed: true }],
-    pre_tool_call: [{ command: "'/opt/my hook'" }]
+    on_tool_start: [{ command: "'/opt/my hook'", matcher: "^(?:read_.*)$", fail_closed: true }],
+    pre_tool_call: [{ command: "'/opt/my hook'" }],
+    future_event: [{ command: "'/opt/my hook'" }]
   })
   expect(ok(agyHookSpec([
     command("antigravity", "PreToolUse"), command("antigravity", "Stop", { timeout: 5 }), command("antigravity", "FutureEvent", { matcher: "a.*" })
@@ -242,8 +252,33 @@ test("native event names, regular expressions, long timeouts and handler fields 
   })
   for (const result of [
     codexHookArgs([command("codex", "Stop", { matcher: "a" })]), claudeHookSettings([command("claude", "Stop", { matcher: "a" })]),
-    hermesHookFragment([command("hermes", "pre_llm_call", { matcher: "a" })]), agyHookSpec([command("antigravity", "Stop", { matcher: "a" })], "linux")
+    codexHookArgs([command("codex", "PreModelRequest", { matcher: "a" })]), claudeHookSettings([command("claude", "CwdChanged", { matcher: "a" })]),
+    hermesHookFragment([command("hermes", "pre_llm_call", { matcher: "a" })]), agyHookSpec([command("antigravity", "Stop", { matcher: "a" })], "linux"),
+    hermesHookFragment([command("hermes", "transform_tool_result", { matcher: "a" })]),
+    hermesHookFragment([command("hermes", "transform_api_error_classification")])
   ]) expect(result._tag).toBe("Failure")
+})
+
+test("Hermes webhooks render under hooks.outbound and refuse what Hermes would drop", () => {
+  const url = "https://ci.example.com/events"
+  const hook = (event: string, handler: object, more: object = {}) =>
+    ({ id: "ci", agent: "hermes", event, handler: { type: "http", url, ...handler }, ...more }) as SelectedNativeHook
+  expect(ok(hermesHookFragment([
+    hook("post_tool_call", { secret_env: "CI_SECRET", timeout: 60 }, { matcher: "terminal" }), hook("on_session_end", {}),
+    command("hermes", "on_session_end")
+  ], "linux"))).toEqual({
+    outbound: [
+      { name: "ci", url, secret_env: "CI_SECRET", timeout: 60, events: ["post_tool_call"], matcher: "^(?:terminal)$" },
+      { name: "ci", url, events: ["on_session_end"] }
+    ],
+    on_session_end: [{ command: "'/opt/my hook'" }]
+  })
+  for (const hooks of [
+    [hook("on_session_end", { type: "prompt" })], [hook("on_session_end", { url: "file:///tmp/x" })], [hook("on_session_end", { secret: "x" })],
+    [hook("on_session_end", { secret_env: "not a name" })], [hook("on_session_end", { timeout: 61 })], [hook("on_session_end", { events: ["x"] })],
+    [hook("on_session_end", {}, { matcher: "a" })],
+    [hook("post_tool_call", {}, { matcher: "a" }), hook("post_tool_call", {}, { matcher: "b" })]
+  ]) expect(hermesHookFragment(hooks)).toMatchObject({ _tag: "Failure", failure: { code: "RENDER_UNREPRESENTABLE" } })
 })
 
 test("handlers other than commands pass through, except ones Codex never runs", () => {
@@ -294,7 +329,10 @@ test("Windows starts Claude hooks directly and refuses words cmd.exe would rewri
   for (const word of ["%PATH%", 'say "hi"']) {
     expect(codexHookArgs([hook([word])], "win32")).toMatchObject({ failure: { code: "PLAN_HOOK_COMMAND" } })
   }
-  expect(agyHookSpec([command("antigravity", "Stop")], "win32")).toMatchObject({ failure: { code: "PLAN_HOOK_UNSUPPORTED" } })
+  expect(ok(agyHookSpec([command("antigravity", "Stop", { args: ["a & b"] })], "win32"))).toEqual({
+    Stop: [{ type: "command", command: '"/opt/my hook" "a & b"' }]
+  })
+  expect(agyHookSpec([command("antigravity", "Stop", { args: ["%PATH%"] })], "win32")).toMatchObject({ failure: { code: "PLAN_HOOK_COMMAND" } })
 })
 
 test("an Antigravity hook file identifies its own unchanged content", () => {

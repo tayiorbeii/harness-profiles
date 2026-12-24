@@ -3,7 +3,10 @@ import { hookError, shellHookCommand, type SelectedNativeHook } from "../../doma
 import type { PlanError } from "../../domain/errors.ts"
 
 /** Claude Code ignores a matcher on these, so the hook would run more often than the manifest says. */
-const UNMATCHED = new Set(["UserPromptSubmit", "Stop", "TeammateIdle", "TaskCompleted"])
+const UNMATCHED = new Set([
+  "UserPromptSubmit", "Stop", "TeammateIdle", "TaskCreated", "TaskCompleted", "PostToolBatch", "MessageDisplay",
+  "CwdChanged", "WorktreeCreate", "WorktreeRemove"
+])
 export const CLAUDE_HOOK_POLICY =
   "Claude Code loads the selected hooks from the generation settings and skips an event name it does not know. Its native managed settings, permissions and hook policy still apply."
 
