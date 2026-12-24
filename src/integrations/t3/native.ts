@@ -1,7 +1,7 @@
 /** Native provider launch arguments. T3 owns the executable, environment, and approval policy. */
 import { Effect } from "effect"
 import * as path from "node:path"
-import { checkHookCommands, selectHooks } from "../../domain/hooks.ts"
+import { checkHookCommands, selectHooks, type SelectedNativeHook } from "../../domain/hooks.ts"
 import type { Manifest } from "../../domain/manifest.ts"
 import { digest } from "../../domain/paths.ts"
 import { viewContext } from "../../domain/plan.ts"
@@ -29,6 +29,20 @@ const CLAUDE_PROMPT_FILE = "hprof-profile-prompt.md"
  */
 const launchArgs = (argv: ReadonlyArray<string>) =>
   argv.map((arg) => /^[A-Za-z0-9_.-]+$/.test(arg) ? arg : '"' + arg.replace(/[\\"]/g, "\\$&") + '"').join(" ")
+
+/** Claude Code namespaces a plugin's servers, so a hook that names the plain server or its tools never runs. */
+const pluginHook = (hook: SelectedNativeHook, plugin: string, servers: ReadonlyArray<string>): SelectedNativeHook => {
+  const tools = (text: string) =>
+    text.replace(/mcp__([A-Za-z0-9_-]+?)(?=__|[^A-Za-z0-9_-]|$)/g, (match, name) => servers.includes(name) ? `mcp__plugin_${plugin}_${name}` : match)
+  const fields = <T extends Readonly<Record<string, unknown>>>(native: T): T => typeof native.if === "string" ? { ...native, if: tools(native.if) } : native
+  const matcher = hook.matcher === undefined ? {} : { matcher: tools(hook.matcher) }
+  if (!("handler" in hook)) return { ...hook, ...matcher, ...(hook.options === undefined ? {} : { options: fields(hook.options) }) }
+  const { server, type } = hook.handler
+  return {
+    ...hook, ...matcher,
+    handler: { ...fields(hook.handler), ...(type === "mcp_tool" && servers.includes(String(server)) ? { server: `plugin:${plugin}:${server}` } : {}) }
+  }
+}
 
 const claudeView = (manifest: Manifest, profile: string, stateRoot: string) => ({
   manifest: manifest.file,
@@ -81,12 +95,11 @@ export const prepareT3Native = Effect.fnUntraced(function*(manifest: Manifest, p
   }
 
   const plugin = `hprof-${profileId}`
-  // Claude Code namespaces a plugin's servers, and an mcp_tool hook naming the plain server never runs.
-  const hookSettings = yield* Effect.fromResult(claudeHookSettings(hooks.map((hook) =>
-    "handler" in hook && hook.handler.type === "mcp_tool" && mcp.some((server) => server.name === hook.handler.server)
-      ? { ...hook, handler: { ...hook.handler, server: `plugin:${plugin}:${hook.handler.server}` } }
-      : hook
-  )))
+  const grouped = mcp.length > 0 ? hooks.find((hook) => /mcp__[([]/.test(hook.matcher ?? "")) : undefined
+  if (grouped !== undefined) {
+    return yield* fail("T3_NATIVE_HOOK_MATCHER", `hook ${grouped.id}: Claude Code renames a plugin's MCP tools; write each server in full, as in mcp__one__.*|mcp__two__.*`)
+  }
+  const hookSettings = yield* Effect.fromResult(claudeHookSettings(hooks.map((hook) => pluginHook(hook, plugin, mcp.map((server) => server.name)))))
   const { mcpServers } = yield* Effect.fromResult(renderClaudeMcpConfig(mcp))
   const generated = [
     { relative: CLAUDE_PLUGIN_MANIFEST, content: jsonText({

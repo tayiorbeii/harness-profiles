@@ -12,7 +12,7 @@ import { checkHookCommands, type SelectedNativeHook } from "../../../src/domain/
 import { agyHookFile, agyHookSpec, ownsAgyHookFile } from "../../../src/native/antigravity/hooks.ts"
 import { claudeHookSettings } from "../../../src/native/claude/hooks.ts"
 import { codexHookArgs } from "../../../src/native/codex/hooks.ts"
-import { hermesHookFragment } from "../../../src/native/hermes/hooks.ts"
+import { hermesHookFragment, hermesPlugins } from "../../../src/native/hermes/hooks.ts"
 import { failure, fixture, run } from "../domain/fixture.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../../../src/main.ts")
@@ -63,7 +63,7 @@ test.skipIf(process.platform === "win32")("unknown grants and ignored native mat
   expect(validateManifestData(f.data)).toMatchObject({ _tag: "Failure", failure: { code: "MANIFEST_INVALID" } })
 })
 
-test.skipIf(process.platform === "win32")("every harness passes hooks on every version and flags only old or unreadable ones", async () => {
+test.skipIf(process.platform === "win32")("launched harnesses receive hooks whatever version they report, with a flag for only old or unreadable ones", async () => {
   const f = fixture()
   f.data.version = 2
   f.data.native = { codex: { identity: "isolated" }, claude: { identity: "isolated" }, pi: { identity: "isolated" } }
@@ -225,7 +225,7 @@ const ok = <A, E>(result: Result.Result<A, E>): A => {
 const command = (agent: SelectedNativeHook["agent"], event: string, more: object = {}) =>
   ({ id: "h", agent, event, command: "/opt/my hook", ...more }) as SelectedNativeHook
 
-test("native event names, regular expressions, long timeouts and handler fields reach each harness", () => {
+test("each adapter renders native event names, regular expressions, long timeouts and handler fields", () => {
   const more = { matcher: "^mcp__.*(?<!x)$", timeout: 3600, options: { statusMessage: "Checking \u007f \"it\"", async: true } }
   const [, , , value] = ok(codexHookArgs([command("codex", "FutureEvent", more)], "linux"))
   const group = Bun.TOML.parse(value!) as any
@@ -236,11 +236,10 @@ test("native event names, regular expressions, long timeouts and handler fields 
     FutureEvent: [{ matcher: more.matcher, hooks: [{ type: "command", command: "'/opt/my hook'", timeout: 3600, ...more.options }] }]
   })
   expect(ok(hermesHookFragment([
-    command("hermes", "on_tool_start", { matcher: "read_.*", options: { fail_closed: true } }), command("hermes", "pre_tool_call", { matcher: "*" }),
+    command("hermes", "pre_tool_call", { matcher: "(?i)read_.*", options: { fail_closed: true } }), command("hermes", "pre_tool_call", { matcher: "*" }),
     command("hermes", "future_event")
   ], "linux"))).toEqual({
-    on_tool_start: [{ command: "'/opt/my hook'", matcher: "^(?:read_.*)$", fail_closed: true }],
-    pre_tool_call: [{ command: "'/opt/my hook'" }],
+    pre_tool_call: [{ command: "'/opt/my hook'", matcher: "(?i)read_.*", fail_closed: true }, { command: "'/opt/my hook'" }],
     future_event: [{ command: "'/opt/my hook'" }]
   })
   expect(ok(agyHookSpec([
@@ -255,7 +254,11 @@ test("native event names, regular expressions, long timeouts and handler fields 
     codexHookArgs([command("codex", "PreModelRequest", { matcher: "a" })]), claudeHookSettings([command("claude", "CwdChanged", { matcher: "a" })]),
     hermesHookFragment([command("hermes", "pre_llm_call", { matcher: "a" })]), agyHookSpec([command("antigravity", "Stop", { matcher: "a" })], "linux"),
     hermesHookFragment([command("hermes", "transform_tool_result", { matcher: "a" })]),
-    hermesHookFragment([command("hermes", "transform_api_error_classification")])
+    hermesHookFragment([command("hermes", "transform_api_error_classification")]),
+    hermesHookFragment([command("hermes", "on_tool_start", { options: { fail_closed: true } })]),
+    hermesHookFragment([command("hermes", "pre_tool_call"), command("hermes", "pre_tool_call", { timeout: 20 })]),
+    agyHookSpec([command("antigravity", "Stop", { options: { enabled: false } })], "linux"),
+    claudeHookSettings([command("claude", "Stop", { options: { once: true } })])
   ]) expect(result._tag).toBe("Failure")
 })
 
@@ -268,7 +271,7 @@ test("Hermes webhooks render under hooks.outbound and refuse what Hermes would d
     command("hermes", "on_session_end")
   ], "linux"))).toEqual({
     outbound: [
-      { name: "ci", url, secret_env: "CI_SECRET", timeout: 60, events: ["post_tool_call"], matcher: "^(?:terminal)$" },
+      { name: "ci", url, secret_env: "CI_SECRET", timeout: 60, events: ["post_tool_call"], matcher: "terminal" },
       { name: "ci", url, events: ["on_session_end"] }
     ],
     on_session_end: [{ command: "'/opt/my hook'" }]
@@ -326,7 +329,7 @@ test("Windows starts Claude hooks directly and refuses words cmd.exe would rewri
   })
   const [, , , value] = ok(codexHookArgs([hook(["a & b", "dir\\", ""])], "win32"))
   expect((Bun.TOML.parse(value!) as any).hooks.Stop[0].hooks[0].command).toBe('"C:\\My Tools\\hook.exe" "a & b" "dir\\\\" ""')
-  for (const word of ["%PATH%", 'say "hi"']) {
+  for (const word of ["%PATH%", "!PATH!", 'say "hi"', "x".repeat(9000)]) {
     expect(codexHookArgs([hook([word])], "win32")).toMatchObject({ failure: { code: "PLAN_HOOK_COMMAND" } })
   }
   expect(ok(agyHookSpec([command("antigravity", "Stop", { args: ["a & b"] })], "win32"))).toEqual({
@@ -341,5 +344,39 @@ test("an Antigravity hook file identifies its own unchanged content", () => {
   expect(ownsAgyHookFile("dev", agyHookFile("dev", {}))).toBe(true)
   for (const other of [text.replace("my hook", "other"), text.replace("hprof-dev", "mine"), `${text} `, "[]", "null", "not json", '{"mine":{}}\n']) {
     expect(ownsAgyHookFile("dev", other)).toBe(false)
+  }
+})
+
+test("Claude handler types are refused on events that skip them", () => {
+  const hook = (event: string, type: string) => ({ id: "h", agent: "claude", event, handler: { type } }) as SelectedNativeHook
+  for (const [event, type] of [
+    ["PermissionRequest", "agent"], ["SessionStart", "http"], ["SessionStart", "prompt"], ["Setup", "mcp_tool"], ["PreCompact", "agent"]
+  ] as const) expect(claudeHookSettings([hook(event, type)])).toMatchObject({ failure: { code: "PLAN_HOOK_UNSUPPORTED" } })
+  for (const [event, type] of [
+    ["PermissionRequest", "prompt"], ["SessionStart", "mcp_tool"], ["Stop", "agent"], ["FutureEvent", "agent"]
+  ] as const) expect(claudeHookSettings([hook(event, type)])._tag).toBe("Success")
+})
+
+test("literal secrets are refused in arguments and named fields", async () => {
+  const outcome = async (hook: object) => (await run(Effect.result(checkHookCommands([{ id: "h", ...hook } as never]))))._tag
+  const args = (...list: ReadonlyArray<string>) => outcome({ agent: "codex", event: "Stop", command: process.execPath, args: list })
+  for (const list of [["--api-key", "value"], ["--api-key=value"], ["--auth-token", "value"], ["-H", "Authorization: Bearer abcdefgh"]]) expect(await args(...list)).toBe("Failure")
+  for (const list of [["--token-file", "value"], ["--secret", "/run/secret"], ["--token", "--verbose"], ["--max-tokens", "5"], ["filter", "a b"]]) expect(await args(...list)).toBe("Success")
+  const input = (fields: object) => outcome({ agent: "codex", event: "Stop", handler: { type: "mcp_tool", server: "s", tool: "t", input: fields } })
+  expect(await input({ api_key: "value" })).toBe("Failure")
+  expect(await input({ nested: { password: ["value"] } })).toBe("Failure")
+  expect(await input({ api_key: "${tool_input.key}", secret_env: "NAME", text: "a token" })).toBe("Success")
+  const headers = (fields: object) => outcome({ agent: "claude", event: "Stop", handler: { type: "http", url: "http://localhost/", headers: fields } })
+  expect(await headers({ Cookie: "sid=value; preference=$PREFERENCE" })).toBe("Failure")
+  expect(await headers({ Cookie: "sid=$SID; preference=${PREFERENCE}" })).toBe("Success")
+})
+
+test("a Hermes plugin grant enables the plugin by name", () => {
+  const plugin = (handler: object, more: object = {}) =>
+    ({ id: "p", agent: "hermes", event: "transform_api_error_classification", handler: { type: "plugin", name: "retry-rules", ...handler }, ...more }) as SelectedNativeHook
+  expect(ok(hermesHookFragment([plugin({})]))).toBeUndefined()
+  expect(hermesPlugins([plugin({}), plugin({}), command("hermes", "on_session_end")])).toEqual(["retry-rules"])
+  for (const hook of [plugin({ name: "../x" }), plugin({ name: "" }), plugin({ allow: true }), plugin({}, { matcher: "a" })]) {
+    expect(hermesHookFragment([hook])._tag).toBe("Failure")
   }
 })

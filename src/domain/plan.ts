@@ -4,13 +4,13 @@
  * order and output fields match v0.1 `plan` (src/plan.js) plus `nativeContext`.
  * Nothing here creates, opens or mutates state or credential files.
  */
-import { Effect, FileSystem } from "effect"
+import { Effect, FileSystem, Result } from "effect"
 import * as path from "node:path"
 import { fromPlatformError, PlanError, SelectionError } from "./errors.ts"
 import { checkHookCommands, resolveHookModules, selectHooks, type SelectedHook } from "./hooks.ts"
 import { CODEX_HOOK_POLICY } from "../native/codex/hooks.ts"
 import { AGY_HOOK_POLICY, agyHookSpec } from "../native/antigravity/hooks.ts"
-import { HERMES_HOOK_POLICY } from "../native/hermes/hooks.ts"
+import { HERMES_HOOK_POLICY, hermesHookFragment } from "../native/hermes/hooks.ts"
 import { CLAUDE_HOOK_POLICY } from "../native/claude/hooks.ts"
 import type { AgentId, Manifest } from "./manifest.ts"
 import { digest, inside, isIdentifier } from "./paths.ts"
@@ -281,7 +281,10 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
   const hooks = selectHooks(manifest.data.hooks, profile.hooks, agent)
   // Neither has a launch adapter that would check these.
   if (agent === "antigravity") yield* Effect.fromResult(agyHookSpec(yield* checkHookCommands(hooks)))
-  if (agent === "hermes") yield* checkHookCommands(hooks)
+  if (agent === "hermes") {
+    const rendered = hermesHookFragment(yield* checkHookCommands(hooks))
+    if (Result.isFailure(rendered)) return yield* planError("PLAN_HOOK_COMMAND", rendered.failure.message)
+  }
   const capability = capabilityFor(manifest.data.version, agent)
   if (mode === "strict" && capability.selection !== "strict") {
     return yield* planError("PLAN_STRICT_UNSUPPORTED", `${agent}: strict selection unsupported; explicitly request degraded or describe`)

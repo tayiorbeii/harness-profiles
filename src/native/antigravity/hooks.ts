@@ -22,6 +22,9 @@ export const agyHookSpec = (
     if (hook.matcher !== undefined && FLAT_EVENTS.has(hook.event)) {
       return Result.fail(hookError("PLAN_HOOK_EVENT", `Antigravity has no matcher on ${hook.event}; remove it from hook ${hook.id}`))
     }
+    if (hook.options !== undefined && "enabled" in hook.options) {
+      return Result.fail(hookError("PLAN_HOOK_UNSUPPORTED", `hook ${hook.id}: Antigravity reads "enabled" on a hook group, not on a command; exclude the hook from the profile instead`))
+    }
     // Antigravity runs the text through sh, or cmd.exe on Windows.
     const command = hookCommandText(hook, platform)
     if (Result.isFailure(command)) return Result.fail(command.failure)
