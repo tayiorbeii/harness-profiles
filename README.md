@@ -154,6 +154,8 @@ For **T3 Code**, add `--t3-bin-dir "$HOME/.local/state/hprof/integrations/t3-agy
 
 ## T3 Code adapter
 
+Add an hprof profile's hooks, skills, and MCP servers to an existing T3 Claude or Codex instance with [`hprof t3-native`](docs/t3-native.md). The instance keeps its configured native home and can use its existing API gateway.
+
 Profiles can also run as Pi providers in unchanged T3 Code through `hprof t3-pi` facades. Source checks and one bounded ordinary-Pi pilot passed; this is not general rollout qualification. Claude Bridge real sessions stay refused. See [the T3 adapter](docs/t3-pi.md).
 
 ## Two modes

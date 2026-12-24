@@ -32,7 +32,7 @@ import { selfInvocation } from "./selfInvocation.ts"
 import { assistantSkillCommand, cleanupCommand, configureCommand, discoverCommand } from "./workspace.ts"
 import { defaultLaunchAgents, launchCommand, registerCommand } from "./named.ts"
 import { repoCheckpointCommand, repoInitCommand, setupCommand } from "./repository.ts"
-import { t3PiCommand, t3PiPrepareCommand } from "./t3.ts"
+import { t3NativeCommand, t3PiCommand, t3PiPrepareCommand } from "./t3.ts"
 
 export const version: string = pkg.version
 
@@ -74,6 +74,7 @@ export const hprof = Command.make("hprof").pipe(
     withSelectedBindings(renderCommand),
     withSelectedBindings(t3PiCommand),
     withSelectedBindings(t3PiPrepareCommand),
+    withSelectedBindings(t3NativeCommand),
     withSelectedBindings(selfInvocationCommand)
   ]),
   Command.withGlobalFlags([BindingsSetting])
@@ -86,7 +87,7 @@ export const cliConfigLayer: Layer.Layer<never> = Layer.mergeAll(
 )
 
 /** Profile-first/default shortcuts; explicit subcommands win and colliding profiles can use `launch`. */
-const commands = new Set(["assistant-skill", "register", "launch", "discover", "configure", "init", "validate", "list", "resolve", "plan", "apply", "remove", "recover", "rollback", "run", "trial", "instructions", "harness", "inspect-pi", "guidance", "migrate", "drafts", "report", "render", "self-invocation", "cleanup", "repo-init", "repo-checkpoint", "setup", "t3-pi", "t3-pi-prepare"])
+const commands = new Set(["assistant-skill", "register", "launch", "discover", "configure", "init", "validate", "list", "resolve", "plan", "apply", "remove", "recover", "rollback", "run", "trial", "instructions", "harness", "inspect-pi", "guidance", "migrate", "drafts", "report", "render", "self-invocation", "cleanup", "repo-init", "repo-checkpoint", "setup", "t3-pi", "t3-pi-prepare", "t3-native"])
 export const namedArguments = (argv: ReadonlyArray<string>): ReadonlyArray<string> => {
   let index = 0
   while (argv[index] === "--bindings" && argv[index + 1]) index += 2

@@ -34,7 +34,10 @@ export const TESTED_CLAUDE_VERSIONS: ReadonlyArray<string> = ["2.1.74", "2.1.178
 export const PROFILE_SKILL_CONTEXT_VERSIONS: ReadonlyArray<string> = ["2.1.333", "2.1.337", "2.1.339"]
 /** First version with the profile-only controls; newer and unreadable versions get them too. */
 const PROFILE_SKILL_CONTEXT_SINCE = "2.1.333"
-export const CLAUDE_BUILTIN_PLUGINS: ReadonlyArray<string> = ["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring", "cc-plugin-verbs"]
+export const CLAUDE_BUILTIN_PLUGINS: ReadonlyArray<string> = [
+  "cc-plugin-agents-md", "cc-plugin-flag", "cc-plugin-flag-gate",
+  "cc-plugin-plugin-authoring", "cc-plugin-privacy", "cc-plugin-verbs"
+]
 /** Settings keys that select or produce credentials; `--setting-sources ''` would silently drop them. */
 export const CLAUDE_IDENTITY_KEYS: ReadonlyArray<string> = [
   "apiKeyHelper",
