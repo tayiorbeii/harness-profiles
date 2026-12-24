@@ -7,8 +7,10 @@
 import { Effect, FileSystem } from "effect"
 import * as path from "node:path"
 import { fromPlatformError, PlanError, SelectionError } from "./errors.ts"
-import { AGY_HOOK_REFUSAL, resolveHookModules, selectHooks, type SelectedHook } from "./hooks.ts"
+import { checkHookCommands, resolveHookModules, selectHooks, type SelectedHook } from "./hooks.ts"
 import { CODEX_HOOK_POLICY } from "../native/codex/hooks.ts"
+import { AGY_HOOK_POLICY, agyHookSpec } from "../native/antigravity/hooks.ts"
+import { HERMES_HOOK_POLICY } from "../native/hermes/hooks.ts"
 import { CLAUDE_HOOK_POLICY } from "../native/claude/hooks.ts"
 import type { AgentId, Manifest } from "./manifest.ts"
 import { digest, inside, isIdentifier } from "./paths.ts"
@@ -199,7 +201,9 @@ const hookPolicies = {
   codex: CODEX_HOOK_POLICY,
   claude: CLAUDE_HOOK_POLICY,
   pi: "Selected native extension modules register their own Pi lifecycle handlers.",
-  omp: "Selected native --hook modules supplement the ordinary OMP extension and hook discovery."
+  omp: "Selected native --hook modules supplement the ordinary OMP extension and hook discovery.",
+  hermes: `Use hprof render with an existing Hermes profile. ${HERMES_HOOK_POLICY}`,
+  antigravity: AGY_HOOK_POLICY
 } as const
 
 export interface Plan {
@@ -275,10 +279,9 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
   const context = yield* viewContext(manifest, profileId, agent)
   const profile = manifest.data.profiles[profileId]!
   const hooks = selectHooks(manifest.data.hooks, profile.hooks, agent)
-  if (hooks.length > 0 && (agent === "antigravity" || agent === "hermes")) {
-    return yield* planError("PLAN_HOOK_UNSUPPORTED", agent === "antigravity" ? `${AGY_HOOK_REFUSAL} Selected: ${hooks.map((hook) => hook.id).join(", ")}.`
-      : "Hermes 1.0.4 supports profile shell hooks in config.yaml. Use hprof render with an existing Hermes profile.")
-  }
+  // Neither has a launch adapter that would check these.
+  if (agent === "antigravity") yield* Effect.fromResult(agyHookSpec(yield* checkHookCommands(hooks)))
+  if (agent === "hermes") yield* checkHookCommands(hooks)
   const capability = capabilityFor(manifest.data.version, agent)
   if (mode === "strict" && capability.selection !== "strict") {
     return yield* planError("PLAN_STRICT_UNSUPPORTED", `${agent}: strict selection unsupported; explicitly request degraded or describe`)
@@ -414,7 +417,7 @@ export const planProfile = Effect.fnUntraced(function*(manifest: Manifest, profi
         } satisfies McpPlan
     }),
     ...(composed ? { generated: composed.generated, launch: composed.launch, limitations: composed.limitations } : {}),
-    ...(hooks.length > 0 && agent !== "antigravity" && agent !== "hermes" ? { hooks: { selected: hooks, policy: hookPolicies[agent] } } : {}),
+    ...(hooks.length > 0 ? { hooks: { selected: hooks, policy: hookPolicies[agent] } } : {}),
     ...(prompt ? { prompt: { ...prompt.description, delivery: PROMPT_DELIVERY[agent]! } } : {}),
     ...(codex && codex.nativeLinks.length > 0 ? { nativeLinks: codex.nativeLinks } : {}),
     ...(manifest.bindings !== undefined && manifest.origins !== undefined ? { pathOrigins: manifest.origins } : {}),

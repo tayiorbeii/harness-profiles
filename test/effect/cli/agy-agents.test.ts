@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { parse } from "yaml"
+import { splitManifest } from "../../../src/domain/bindings.ts"
 import { fixture } from "../domain/fixture.ts"
 
 const script = path.resolve(import.meta.dir, "../../../scripts/agy-agents.ts")
@@ -132,4 +133,59 @@ test("refuses folder-name collisions, unsupported MCP grants, and invalid profil
   f.save()
   expect(cli("--all").stderr.toString()).toContain("MCP")
   expect(fs.existsSync(agents)).toBe(false)
+})
+
+test.skipIf(process.platform === "win32")("exports a hook folder per profile, loads it in the T3 shim, and empties it when grants go", () => {
+  const { f, agents, cli } = world()
+  const bin = path.join(f.root, "bin")
+  const hookDir = path.join(path.dirname(agents), "hprof-hooks", "dev")
+  const hookFile = path.join(hookDir, ".agents", "hooks.json")
+  const record = path.join(f.root, "argv.json")
+  const native = path.join(f.root, "native-agy")
+  fs.writeFileSync(native, `#!${process.execPath}\nrequire('node:fs').writeFileSync(process.env.ARGV_FILE, JSON.stringify(process.argv.slice(2)))\n`, { mode: 0o700 })
+  const acp = () => {
+    const r = Bun.spawnSync([path.join(bin, "dev", "agy"), "acp", "--gemini-dir", path.join(f.root, "T3")], {
+      env: { ...process.env, ARGV_FILE: record }, stdout: "pipe", stderr: "pipe"
+    })
+    return r.exitCode === 0 ? JSON.parse(fs.readFileSync(record, "utf8")) as Array<string> : undefined
+  }
+  f.data.version = 2
+  f.data.hooks = {
+    definitions: {
+      guard: { agent: "antigravity", event: "PreToolUse", matcher: "run_command", command: process.execPath, args: ["it's"] },
+      other: { agent: "codex", event: "Stop", command: "/does/not/exist" }
+    },
+    base: ["guard", "other"]
+  }
+  f.save()
+  const exported = () => cli("--all", "--t3-bin-dir", bin, "--agy-bin", native)
+  const first = exported()
+  expect(first.exitCode, first.stderr.toString()).toBe(0)
+  expect(first.stdout.toString()).toContain(`--add-dir`)
+  const [spec] = Object.values(JSON.parse(fs.readFileSync(hookFile, "utf8")))
+  expect(spec).toEqual({ PreToolUse: [{ matcher: "run_command", hooks: [{ type: "command", command: `'${process.execPath}' 'it'\\''s'` }] }] })
+  expect(acp()?.slice(-4)).toEqual(["--agent", "dev", "--add-dir", hookDir])
+  expect(exported().stdout.toString()).not.toContain("wrote")
+
+  // A portable manifest keeps the executable path only in the local bindings.
+  const { portable, bindings } = splitManifest(f.data, "fixture")
+  fs.writeFileSync(f.file, JSON.stringify(portable))
+  f.write("bindings.json", JSON.stringify(bindings))
+  const bound = Bun.spawnSync([process.execPath, script, "--manifest", f.file, "--agents-dir", agents, "--all"], {
+    env: { ...process.env, HPROF_BINDINGS: path.join(f.root, "bindings.json"), HPROF_HOST: "fixture" }, stdout: "pipe", stderr: "pipe"
+  })
+  expect(bound.exitCode, bound.stderr.toString()).toBe(0)
+  expect(bound.stdout.toString()).not.toContain("wrote")
+  f.save()
+
+  const kept = fs.readFileSync(hookFile, "utf8")
+  fs.appendFileSync(hookFile, "\n")
+  expect(exported().stderr.toString()).toContain("unowned or modified")
+  fs.writeFileSync(hookFile, kept)
+
+  f.data.profiles.dev.hooks = { add: [], exclude: ["guard"] }
+  f.save()
+  expect(exported().exitCode).toBe(0)
+  expect(fs.readFileSync(hookFile, "utf8")).toBe("{}\n")
+  expect(acp()).not.toContain("--add-dir")
 })

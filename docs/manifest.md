@@ -132,7 +132,26 @@ Version 2 defines named hooks once and grants them per profile. Each definition 
 }
 ```
 
-The paths and arguments are examples. Use the installed hook's documented command and native event. `hooks.base` and `profiles.<id>.hooks.add` are combined, then exclusions are removed. Every ID must exist in `hooks.definitions`. For command hooks, use an absolute executable path and literal `args`. Omit `matcher` to match all occurrences, or give literal native names separated by `|` for an event that accepts a matcher. A timeout, when provided, is an integer in seconds. Keep secrets out of fields and arguments: plans include the hook definitions and native launch data. Planning checks the selected executable and renders arguments without running it. Only grant commands or modules you trust. The paths reference the installed files, so updates to those files remain under their existing owner.
+The paths and arguments are examples. Use the installed hook's documented command and native event. `hooks.base` and `profiles.<id>.hooks.add` are combined, then exclusions are removed. Every ID must exist in `hooks.definitions`. For command hooks, use an absolute executable path and literal `args`. `event` is any native event name. Omit `matcher` to match all occurrences, or give the native matcher text (names separated by `|`, or a regular expression where the harness accepts one). A timeout, when provided, is a whole number of seconds, subject to the harness's own limit. Keep secrets out of fields and arguments: plans include the hook definitions and native launch data. Planning checks the selected executable and renders arguments without running it. Only grant commands or modules you trust. The paths reference the installed files, so updates to those files remain under their existing owner.
+
+Two more fields cover the rest of each harness's hook format:
+
+```json
+"quiet-check": {
+  "agent": "claude", "event": "PreToolUse", "matcher": "Bash", "command": "/opt/tools/check",
+  "options": { "if": "Bash(git *)", "statusMessage": "Checking" }
+},
+"audit": {
+  "agent": "claude", "event": "PostToolUse", "matcher": "^mcp__.*",
+  "handler": { "type": "http", "url": "http://localhost:8080/audit",
+               "headers": { "Authorization": "Bearer $AUDIT_TOKEN" }, "allowedEnvVars": ["AUDIT_TOKEN"] }
+}
+```
+
+- `options` adds native fields to a command hook, such as `async`, `statusMessage`, `onFailure` or `if`. It cannot replace the fields hprof renders (`type`, `command`, `args`, `timeout`, `matcher`) or `shell`, which hprof's quoting depends on.
+- `handler` replaces `command` for Claude Code and Codex. It is the complete native handler object for a type other than `command`: `http`, `mcp_tool`, `prompt` or `agent` in Claude Code, and `mcp_tool` in Codex. Its `timeout` goes inside the object. An `mcp_tool` handler names a server by its hprof MCP name.
+
+The harness validates these fields. hprof refuses literal credentials in them; use the harness's own environment references, as in the header above.
 
 For Pi and OMP, use `{"agent":"pi","module":"/opt/tools/my-pi-hook.ts"}` or `{"agent":"omp","module":"/opt/tools/my-omp-hook.ts"}`. The factory calls the harness's native `pi.on(...)` to register lifecycle callbacks. Command-specific fields are unavailable for modules. Hermes accepts command definitions with Hermes event names such as `on_session_start`, rendered with `hprof render <manifest> <profile> hermes --target <existing-profile>`.
 

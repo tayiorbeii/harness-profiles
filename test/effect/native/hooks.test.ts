@@ -8,6 +8,11 @@ import { loadManifest, validateManifestData } from "../../../src/domain/manifest
 import { planProfile } from "../../../src/domain/plan.ts"
 import { checkForwarded } from "../../../src/launch/native-args/check.ts"
 import { NativeVersion } from "../../../src/native/compose.ts"
+import { checkHookCommands, type SelectedNativeHook } from "../../../src/domain/hooks.ts"
+import { agyHookFile, agyHookSpec, ownsAgyHookFile } from "../../../src/native/antigravity/hooks.ts"
+import { claudeHookSettings } from "../../../src/native/claude/hooks.ts"
+import { codexHookArgs } from "../../../src/native/codex/hooks.ts"
+import { hermesHookFragment } from "../../../src/native/hermes/hooks.ts"
 import { failure, fixture, run } from "../domain/fixture.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../../../src/main.ts")
@@ -29,7 +34,7 @@ const codexFixture = () => {
   return f
 }
 
-const plan = (file: string, version: string) => loadManifest(file).pipe(
+const plan = (file: string, version: string | null) => loadManifest(file).pipe(
   Effect.flatMap((manifest) => planProfile(manifest, "dev", "codex", "degraded")),
   Effect.provideService(NativeVersion, { read: () => Effect.succeed(version) })
 )
@@ -49,14 +54,49 @@ test.skipIf(process.platform === "win32")("Codex plan renders only selected hook
   expect(JSON.stringify(withHooks.launch.args)).not.toContain("/does/not/exist")
 })
 
-test.skipIf(process.platform === "win32")("unknown grants, unqualified versions and ignored native matchers refuse", async () => {
+test.skipIf(process.platform === "win32")("unknown grants and ignored native matchers refuse", async () => {
   const f = codexFixture()
-  expect(await failure(plan(f.file, "0.9.0"))).toMatchObject({ code: "PLAN_HOOK_VERSION" })
   f.data.hooks.definitions.active.event = "UserPromptSubmit"
   f.save()
   expect(await failure(plan(f.file, "0.179.0"))).toMatchObject({ code: "PLAN_HOOK_EVENT" })
   f.data.profiles.dev.hooks.exclude.push("missing")
   expect(validateManifestData(f.data)).toMatchObject({ _tag: "Failure", failure: { code: "MANIFEST_INVALID" } })
+})
+
+test.skipIf(process.platform === "win32")("every harness passes hooks on every version and flags only old or unreadable ones", async () => {
+  const f = fixture()
+  f.data.version = 2
+  f.data.native = { codex: { identity: "isolated" }, claude: { identity: "isolated" }, pi: { identity: "isolated" } }
+  f.write("hook.ts", "export default function () {}")
+  const module = `${f.root}/hook.ts`
+  const command = process.execPath
+  f.data.targets = Object.fromEntries(["codex", "claude", "pi", "omp"].map((agent) => [agent, { executable: process.execPath, env: [] }]))
+  f.data.hooks = {
+    definitions: {
+      codex: { agent: "codex", event: "PreToolUse", command },
+      claude: { agent: "claude", event: "PreToolUse", command },
+      pi: { agent: "pi", module },
+      omp: { agent: "omp", module }
+    },
+    base: ["codex", "claude", "pi", "omp"]
+  }
+  f.save()
+  const manifest = await run(loadManifest(f.file))
+  for (const [agent, mode, tested] of [
+    ["codex", "degraded", "0.171.0"], ["claude", "degraded", "2.1.333"], ["pi", "strict", "1.4.0"], ["omp", "degraded", "19.4.1"]
+  ] as const) {
+    for (const version of ["0.0.1", tested, "99.0.0", null]) {
+      const p = await run(planProfile(manifest, "dev", agent, mode).pipe(
+        Effect.provideService(NativeVersion, { read: () => Effect.succeed(version) })
+      ))
+      if (!p.launch || "refused" in p.launch) throw new Error(`expected a usable ${agent} plan on ${version}`)
+      const delivered = agent === "claude" ? JSON.stringify(p.settings.hooks) : JSON.stringify(p.launch.args)
+      expect(delivered, `${agent} ${version}`).toContain(agent === "pi" || agent === "omp" ? module : command)
+      const flagged = version === null || version === "0.0.1"
+      expect((p.launch.notices ?? []).some((line) => line.includes("passes the selected hooks anyway")), `${agent} ${version}`).toBe(flagged)
+      expect(JSON.stringify(p).includes("may ignore them")).toBe(flagged)
+    }
+  }
 })
 
 test("a Codex launch with grants preserves its native review and selection", () => {
@@ -128,15 +168,14 @@ test.skipIf(process.platform === "win32")("Claude settings and Hermes read-only 
     hooks: { SessionStart: [{ matcher: "startup", hooks: [{ type: "command", timeout: 5 }] }] }
   })
   expect(Object.keys(p.settings.hooks as object)).toEqual(["SessionStart"])
-  expect(await failure(planProfile(manifest, "dev", "antigravity", "describe"))).toMatchObject({ code: "PLAN_HOOK_UNSUPPORTED" })
-  const agentsDir = path.join(f.root, "agents")
-  const exporter = path.resolve(import.meta.dir, "../../../scripts/agy-agents.ts")
-  const rejected = Bun.spawnSync([process.execPath, exporter, "--profile", "dev", "--manifest", f.file, "--agents-dir", agentsDir], {
-    cwd: f.root, env: { PATH: process.env.PATH!, HOME: f.root }, stdout: "pipe", stderr: "pipe"
-  })
-  expect(rejected.exitCode).toBe(1)
-  expect(rejected.stderr.toString()).toContain("PLAN_HOOK_UNSUPPORTED")
-  expect(fs.existsSync(agentsDir)).toBe(false)
+  f.data.targets.antigravity = { executable: "agy", env: [] }
+  f.data.targets.hermes = { executable: "hermes", env: [] }
+  f.save()
+  const described = await run(loadManifest(f.file))
+  for (const [agent, id] of [["antigravity", "agy"], ["hermes", "hermes"]] as const) {
+    const plan = await run(planProfile(described, "dev", agent, "describe"))
+    expect(plan.hooks?.selected.map((h) => h.id)).toEqual([id])
+  }
   const target = path.join(f.root, "hermes")
   fs.mkdirSync(path.join(target, "skills"), { recursive: true })
   const config = "model: fixture\nhooks_auto_accept: false\n"
@@ -169,4 +208,100 @@ test("portable bindings carry hook executables and modules without replacing gra
   expect(applied.success.origins["/hooks/definitions/pi/module"]).toBe("bindings:local#fixture")
   expect(applyBindings(portable, { ...loaded.success, hooks: { definitions: {} } }, "bindings:missing#fixture"))
     .toMatchObject({ _tag: "Failure", failure: { code: "BINDINGS_MISSING" } })
+})
+
+const ok = <A, E>(result: Result.Result<A, E>): A => {
+  if (Result.isFailure(result)) throw result.failure
+  return result.success
+}
+const command = (agent: SelectedNativeHook["agent"], event: string, more: object = {}) =>
+  ({ id: "h", agent, event, command: "/opt/my hook", ...more }) as SelectedNativeHook
+
+test("native event names, regular expressions, long timeouts and handler fields reach each harness", () => {
+  const more = { matcher: "^mcp__.*(?<!x)$", timeout: 3600, options: { statusMessage: "Checking \u007f \"it\"", async: true } }
+  const [, , , value] = ok(codexHookArgs([command("codex", "FutureEvent", more)], "linux"))
+  const group = Bun.TOML.parse(value!) as any
+  expect(group.hooks.FutureEvent).toEqual([{
+    matcher: more.matcher, hooks: [{ type: "command", command: "'/opt/my hook'", timeout: 3600, ...more.options }]
+  }])
+  expect(ok(claudeHookSettings([command("claude", "FutureEvent", more)], "linux"))).toEqual({
+    FutureEvent: [{ matcher: more.matcher, hooks: [{ type: "command", command: "'/opt/my hook'", timeout: 3600, ...more.options }] }]
+  })
+  expect(ok(hermesHookFragment([
+    command("hermes", "future_event", { matcher: "read_.*", options: { fail_closed: true } }), command("hermes", "pre_tool_call", { matcher: "*" })
+  ], "linux"))).toEqual({
+    future_event: [{ command: "'/opt/my hook'", matcher: "^(?:read_.*)$", fail_closed: true }],
+    pre_tool_call: [{ command: "'/opt/my hook'" }]
+  })
+  expect(ok(agyHookSpec([
+    command("antigravity", "PreToolUse"), command("antigravity", "Stop", { timeout: 5 }), command("antigravity", "FutureEvent", { matcher: "a.*" })
+  ], "linux"))).toEqual({
+    PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "'/opt/my hook'" }] }],
+    Stop: [{ type: "command", command: "'/opt/my hook'", timeout: 5 }],
+    FutureEvent: [{ matcher: "a.*", hooks: [{ type: "command", command: "'/opt/my hook'" }] }]
+  })
+  for (const result of [
+    codexHookArgs([command("codex", "Stop", { matcher: "a" })]), claudeHookSettings([command("claude", "Stop", { matcher: "a" })]),
+    hermesHookFragment([command("hermes", "pre_llm_call", { matcher: "a" })]), agyHookSpec([command("antigravity", "Stop", { matcher: "a" })], "linux")
+  ]) expect(result._tag).toBe("Failure")
+})
+
+test("handlers other than commands pass through, except ones Codex never runs", () => {
+  const handler = { type: "mcp_tool", server: "docs", tool: "check", input: { "odd key": ["${tool_name}", 1, true], none: {} } }
+  const hook = (agent: "codex" | "claude", fields: object) => ({ id: "h", agent, event: "PostToolUse", matcher: "Bash", handler: fields }) as SelectedNativeHook
+  const [, , , value] = ok(codexHookArgs([hook("codex", handler)]))
+  expect((Bun.TOML.parse(value!) as any).hooks.PostToolUse).toEqual([{ matcher: "Bash", hooks: [handler] }])
+  const http = { type: "http", url: "http://localhost:1/x", headers: { Authorization: "Bearer $TOKEN" }, allowedEnvVars: ["TOKEN"] }
+  expect(ok(claudeHookSettings([hook("claude", http)]))).toEqual({ PostToolUse: [{ matcher: "Bash", hooks: [http] }] })
+  expect(codexHookArgs([hook("codex", { type: "prompt", prompt: "x" })])).toMatchObject({ failure: { code: "PLAN_HOOK_UNSUPPORTED" } })
+  expect(codexHookArgs([hook("codex", { ...handler, input: { a: null } })])).toMatchObject({ failure: { code: "PLAN_HOOK_COMMAND" } })
+})
+
+test("manifests refuse overridden command fields and literal secrets in handlers", async () => {
+  const f = codexFixture()
+  const valid = () => validateManifestData(f.data)._tag
+  const active = f.data.hooks.definitions.active
+  active.options = { async: true }
+  expect(valid()).toBe("Success")
+  active.options = { command: "/other" }
+  expect(valid()).toBe("Failure")
+  delete active.options
+  f.data.hooks.definitions.active = { agent: "claude", event: "PreToolUse", handler: { type: "command", command: "x" } }
+  expect(valid()).toBe("Failure")
+  f.data.hooks.definitions.active = { agent: "claude", event: "PreToolUse", handler: { type: "prompt", prompt: "Is this safe?" } }
+  expect(valid()).toBe("Success")
+  const check = (fields: object) => run(Effect.result(checkHookCommands([{ id: "h", agent: "claude", event: "Stop", handler: { type: "http", ...fields } }])))
+  for (const fields of [
+    { headers: { Authorization: "Bearer $TOKEN" } }, { headers: { "X-Team": "platform" } }, { prompt: "Check basic authentication and token handling" }
+  ]) expect((await check(fields))._tag).toBe("Success")
+  for (const fields of [
+    { headers: { "X-Api-Key": "plain" } }, { headers: { Authorization: "Bearer abcdefgh12" } },
+    { url: "https://user:pw@example.com/" }, { url: "https://example.com/?token=abc" }, { input: { list: ["sk-abcdefgh1234"] } }
+  ]) {
+    const result = await check(fields)
+    expect(result).toMatchObject({ failure: { code: "PLAN_HOOK_COMMAND" } })
+    expect(JSON.stringify(result)).not.toMatch(/plain|abcdefgh|pw@/)
+  }
+})
+
+test("Windows starts Claude hooks directly and refuses words cmd.exe would rewrite", () => {
+  const hook = (args: ReadonlyArray<string>) => ({ id: "h", agent: "codex", event: "Stop", command: "C:\\My Tools\\hook.exe", args }) as SelectedNativeHook
+  expect(ok(claudeHookSettings([hook(["a b", "%X%", '"'])], "win32"))).toEqual({
+    Stop: [{ hooks: [{ type: "command", command: "C:\\My Tools\\hook.exe", args: ["a b", "%X%", '"'] }] }]
+  })
+  const [, , , value] = ok(codexHookArgs([hook(["a & b", "dir\\", ""])], "win32"))
+  expect((Bun.TOML.parse(value!) as any).hooks.Stop[0].hooks[0].command).toBe('"C:\\My Tools\\hook.exe" "a & b" "dir\\\\" ""')
+  for (const word of ["%PATH%", 'say "hi"']) {
+    expect(codexHookArgs([hook([word])], "win32")).toMatchObject({ failure: { code: "PLAN_HOOK_COMMAND" } })
+  }
+  expect(agyHookSpec([command("antigravity", "Stop")], "win32")).toMatchObject({ failure: { code: "PLAN_HOOK_UNSUPPORTED" } })
+})
+
+test("an Antigravity hook file identifies its own unchanged content", () => {
+  const text = agyHookFile("dev", ok(agyHookSpec([command("antigravity", "Stop")], "linux")))
+  expect(ownsAgyHookFile("dev", text)).toBe(true)
+  expect(ownsAgyHookFile("dev", agyHookFile("dev", {}))).toBe(true)
+  for (const other of [text.replace("my hook", "other"), text.replace("hprof-dev", "mine"), `${text} `, "[]", "null", "not json", '{"mine":{}}\n']) {
+    expect(ownsAgyHookFile("dev", other)).toBe(false)
+  }
 })

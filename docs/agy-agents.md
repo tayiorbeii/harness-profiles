@@ -25,11 +25,27 @@ Each `~/.gemini/config/agents/<profile>.md` contains:
 - Native `skills` entries referencing exactly the profile's resolved canonical directories, including inherited base skills and exclusions.
 - A checksum footer identifying an unchanged generated file.
 
-No skills, credentials, model configuration, permission settings, hooks, plugins, or native discovery manifests are copied or modified. Native settings for those resources remain in effect. Profile cwd, harness-specific extensions/settings, and aliases are not translated.
+No skills, credentials, model configuration, permission settings, plugins, or native discovery manifests are copied or modified. Native settings for those resources remain in effect. Profile cwd, harness-specific extensions/settings, and aliases are not translated.
+
+## Hooks
+
+Antigravity agents have no hook field, but the CLI loads `.agents/hooks.json` from every workspace folder, including folders added with `--add-dir`. For a profile with Antigravity hook grants, the exporter writes `<hooks-dir>/<profile>/.agents/hooks.json` and prints the command that loads it:
+
+```sh
+agy --agent ui-expert --add-dir ~/.gemini/config/hprof-hooks/ui-expert
+```
+
+- The hooks run only when `--add-dir` is given. The T3 shim adds it for you and stops if the file is missing.
+- `--hooks-dir <dir>` changes the location. The default is `hprof-hooks` next to the agents directory.
+- The hook folder becomes a workspace folder, so the agent can see and edit it. Re-running the exporter refuses a changed file instead of overwriting it.
+- When a profile no longer has hook grants, the exporter empties its file so that a kept `--add-dir` runs nothing.
+- Only the selected executable's path is stored. Local bindings from `$HPROF_BINDINGS` are applied.
+
+Checked with agy **1.6.3** on macOS arm64: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation` and `Stop` ran from an exported folder, a regular-expression matcher selected `run_command`, and a non-matching one did not run. `agy acp --add-dir` loaded hooks too.
 
 ## Scope and safe re-runs
 
-This export is **not strict curation**: native ambient skills, rules, plugins, project instructions, and MCP servers can still be visible. The bridge refuses effective MCP grants and Antigravity hook grants before writes. Native hooks belong to a workspace, user or plugin, and custom-agent frontmatter has no hook field. The hprof manifest and its supported launch targets remain unchanged.
+This export is **not strict curation**: native ambient skills, rules, plugins, project instructions, and MCP servers can still be visible. The bridge refuses effective MCP grants before writes. Hooks already configured natively still run alongside the exported ones. The hprof manifest and its supported launch targets remain unchanged.
 
 The entire selection is resolved and checked for collisions before any agent is written. Existing native folder agents, symlinks, unowned files, and locally modified generated files are refused. A checksum is an ownership/drift marker, not a security boundary. Byte-identical re-runs do not rewrite files. Changed agents are written to a temporary file and atomically renamed; a crash leaves either the old or new complete agent. A partially completed multi-profile run can be re-run. Same-user concurrent editors are not coordinated by a lock.
 
