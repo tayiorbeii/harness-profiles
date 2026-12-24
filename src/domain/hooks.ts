@@ -76,7 +76,7 @@ export const resolveHookModules = Effect.fnUntraced(function*(hooks: ReadonlyArr
   const modules = new Set<string>()
   for (const hook of hooks) {
     if (!("module" in hook)) {
-      return yield* hookError("PLAN_HOOK_UNSUPPORTED", `hook ${hook.id}: ${agent === "pi" ? "Pi 1.4.0 uses extension callbacks" : "OMP 19.4.1 uses extension-backed hook factories"}; declare a module and register native events inside it`)
+      return yield* hookError("PLAN_HOOK_UNSUPPORTED", `hook ${hook.id}: ${agent === "pi" ? "Pi uses extension callbacks" : "OMP uses extension-backed hook factories"}; declare a module and register native events inside it`)
     }
     const file = yield* fs.realPath(hook.module).pipe(Effect.orElseSucceed(() => undefined))
     const info = file === undefined ? undefined : yield* fs.stat(file).pipe(Effect.orElseSucceed(() => undefined))

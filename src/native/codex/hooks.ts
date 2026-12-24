@@ -2,19 +2,18 @@ import { Result } from "effect"
 import { PlanError } from "../../domain/errors.ts"
 import { shellHookCommand, type SelectedCommandHook } from "../../domain/hooks.ts"
 
-const VERSIONS = ["0.171.0", "0.179.0"]
 const MATCHED = new Set(["SessionStart", "PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SubagentStart", "SubagentStop", "SessionEnd"])
 const EVENTS = new Set([...MATCHED, "UserPromptSubmit", "Stop", "Interrupt"])
 
 export const CODEX_HOOK_POLICY =
   "Codex session config in the private CODEX_HOME. Native review is required for new or changed hooks (/hooks); native managed policy and trusted project hooks still apply."
 
-export const codexHookArgs = (hooks: ReadonlyArray<SelectedCommandHook>, version: string | null): Result.Result<ReadonlyArray<string>, PlanError> => {
+export const codexHookArgs = (hooks: ReadonlyArray<SelectedCommandHook>): Result.Result<ReadonlyArray<string>, PlanError> => {
   if (hooks.length === 0) return Result.succeed([])
-  if (process.platform === "win32" || version === null || !VERSIONS.includes(version)) {
+  if (process.platform === "win32") {
     return Result.fail(new PlanError({
-      code: "PLAN_HOOK_VERSION",
-      message: `Codex command hooks require a POSIX host and Codex ${VERSIONS.join(" or ")}; detected ${version ?? "unknown"} on ${process.platform}`
+      code: "PLAN_HOOK_UNSUPPORTED",
+      message: "Codex command hooks require a POSIX host"
     }))
   }
   const groups = new Map<string, Array<string>>()
@@ -22,7 +21,7 @@ export const codexHookArgs = (hooks: ReadonlyArray<SelectedCommandHook>, version
     if (!EVENTS.has(hook.event) || (hook.matcher !== undefined && !MATCHED.has(hook.event))) {
       return Result.fail(new PlanError({
         code: "PLAN_HOOK_EVENT",
-        message: `Codex ${version}: unsupported event or matcher for hook ${hook.id} (${hook.event}); see docs/adapters.md`
+        message: `Codex: unsupported event or matcher for hook ${hook.id} (${hook.event}); see docs/adapters.md`
       }))
     }
     const command = JSON.stringify(shellHookCommand(hook))

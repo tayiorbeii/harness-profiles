@@ -1,7 +1,6 @@
 import { Result } from "effect"
 import { hookError, shellHookCommand, type SelectedCommandHook } from "../../domain/hooks.ts"
 import type { PlanError } from "../../domain/errors.ts"
-import { atLeast } from "../versions.ts"
 
 const MATCHED = new Set([
   "SessionStart", "SessionEnd", "Setup", "PreToolUse", "PermissionRequest", "PostToolUse", "PostToolUseFailure",
@@ -12,16 +11,16 @@ export const CLAUDE_HOOK_POLICY =
   "Claude Code loads the selected command hooks from the generation settings. Its native managed settings, permissions and hook policy still apply."
 
 export const claudeHookSettings = (
-  hooks: ReadonlyArray<SelectedCommandHook>, version: string | null
+  hooks: ReadonlyArray<SelectedCommandHook>
 ): Result.Result<Readonly<Record<string, unknown>> | undefined, PlanError> => {
   if (!hooks.length) return Result.succeed(undefined)
-  if (process.platform === "win32" || version === null || !atLeast(version, "2.1.333")) {
-    return Result.fail(hookError("PLAN_HOOK_VERSION", `Claude Code command hooks require a POSIX host and Claude Code 2.1.333 or later; detected ${version ?? "unknown"} on ${process.platform}`))
+  if (process.platform === "win32") {
+    return Result.fail(hookError("PLAN_HOOK_UNSUPPORTED", "Claude Code command hooks require a POSIX host"))
   }
   const groups: Record<string, Array<unknown>> = {}
   for (const hook of hooks) {
     if (!EVENTS.has(hook.event) || (hook.matcher !== undefined && !MATCHED.has(hook.event))) {
-      return Result.fail(hookError("PLAN_HOOK_EVENT", `Claude Code ${version}: unsupported event or matcher for hook ${hook.id} (${hook.event}); see docs/adapters.md`))
+      return Result.fail(hookError("PLAN_HOOK_EVENT", `Claude Code: unsupported event or matcher for hook ${hook.id} (${hook.event}); see docs/adapters.md`))
     }
     const entries = groups[hook.event] ??= []
     entries.push({

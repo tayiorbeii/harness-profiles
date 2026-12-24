@@ -1107,7 +1107,7 @@ export const renderHermes = (input: {
   readonly hooks?: ReadonlyArray<SelectedCommandHook>
 }): HermesRender | RenderError => {
   const { facts, granted } = input
-  const hooks = hermesHookFragment(input.hooks ?? [], input.runtime.version)
+  const hooks = hermesHookFragment(input.hooks ?? [])
   if (Result.isFailure(hooks)) return hooks.failure
   const recoveryWarning = "A native YAML loader may reject config.yaml and recover an earlier config. Current mounts and grant effects are unresolved."
   for (const skill of granted) {

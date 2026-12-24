@@ -16,21 +16,20 @@ export const HERMES_HOOK_POLICY =
 type HookEntry = { readonly command: string; readonly matcher?: string; readonly timeout?: number }
 
 export const hermesHookFragment = (
-  hooks: ReadonlyArray<SelectedCommandHook>, version: string | null
+  hooks: ReadonlyArray<SelectedCommandHook>
 ): Result.Result<Readonly<Record<string, ReadonlyArray<HookEntry>>> | undefined, RenderError> => {
   if (!hooks.length) return Result.succeed(undefined)
-  if (process.platform === "win32" || (version !== null && version !== "1.0.4")) {
-    return Result.fail(renderError("RENDER_UNREPRESENTABLE",
-      `Hermes shell hook export is qualified against 1.0.4 on POSIX; detected ${version ?? "unknown"} on ${process.platform}`))
+  if (process.platform === "win32") {
+    return Result.fail(renderError("RENDER_UNREPRESENTABLE", "Hermes shell hook export requires a POSIX host"))
   }
   const groups: Record<string, Array<HookEntry>> = {}
   for (const hook of hooks) {
     if (!EVENTS.has(hook.event) || (hook.matcher !== undefined && !MATCHED.has(hook.event))) {
       return Result.fail(renderError("RENDER_UNREPRESENTABLE",
-        `Hermes 1.0.4: unsupported shell hook event or matcher for ${hook.id} (${hook.event}); see docs/adapters.md`))
+        `Hermes: unsupported shell hook event or matcher for ${hook.id} (${hook.event}); see docs/adapters.md`))
     }
     if (hook.timeout !== undefined && hook.timeout > 300) {
-      return Result.fail(renderError("RENDER_UNREPRESENTABLE", `Hermes 1.0.4: hook ${hook.id} exceeds the 300-second timeout limit`))
+      return Result.fail(renderError("RENDER_UNREPRESENTABLE", `Hermes: hook ${hook.id} exceeds the 300-second timeout limit`))
     }
     const entries = groups[hook.event] ??= []
     entries.push({

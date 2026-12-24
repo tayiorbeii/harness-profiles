@@ -1,6 +1,6 @@
 /**
  * Ordinary launches report whether the installed version is outside the
- * tested set. Adapters can require qualification for specific features. Version-dependent behaviour picks the newest qualified
+ * tested set. Hooks are passed on every version; adapters can require qualification for other features. Version-dependent behaviour picks the newest qualified
  * behaviour for unknown and newer versions (`atLeast`).
  */
 
@@ -35,4 +35,19 @@ export const untestedVersionNote = (
   if (status === "tested") return null
   const which = status === "unknown" ? `${name} version could not be read (<executable> --version)` : `${name} ${version} is not a tested version`
   return `${which} (tested: ${tested.join(", ")}); ${policy}`
+}
+
+/** Oldest version of each harness on which hprof's hook delivery was run. */
+const HOOKS_TESTED_FROM = {
+  claude: ["Claude Code", "2.1.333"], codex: ["Codex", "0.171.0"], pi: ["Pi", "1.4.0"], omp: ["OMP", "19.4.1"]
+} as const
+
+/**
+ * Hooks are never refused by version. An older harness can ignore them without an error,
+ * so an older or unreadable version gets this line; null otherwise.
+ */
+export const hookVersionNote = (agent: keyof typeof HOOKS_TESTED_FROM, version: string | null): string | null => {
+  const [name, since] = HOOKS_TESTED_FROM[agent]
+  if (version !== null && atLeast(version, since)) return null
+  return `${version === null ? `${name} version could not be read` : `${name} ${version} is older than ${since}`}; hprof passes the selected hooks anyway, but ${name} may ignore them. Check that they run.`
 }

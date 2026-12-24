@@ -15,6 +15,7 @@ import { codexHookArgs } from "../../native/codex/hooks.ts"
 import { renderCodexMcpOverlays } from "../../native/codex/mcp.ts"
 import { NativeVersion } from "../../native/compose.ts"
 import { requiredEnvNames, selectMcp } from "../../native/pi/mcp.ts"
+import { hookVersionNote } from "../../native/versions.ts"
 import { fail, jsonText } from "../../workspace/files.ts"
 
 export const T3NativeAgents = ["claude", "codex"] as const
@@ -53,23 +54,25 @@ export const prepareT3Native = Effect.fnUntraced(function*(manifest: Manifest, p
   let version: string | null = null
   if (hooks.length > 0) {
     const target = manifest.data.targets[agent]
-    if (!target) return yield* fail("PLAN_TARGET_MISSING", `bind the T3 instance's native ${agent} executable to qualify hooks`)
+    if (!target) return yield* fail("PLAN_TARGET_MISSING", `bind the T3 instance's native ${agent} executable to report its hook version`)
     const versions = yield* NativeVersion
-    version = yield* versions.read(target.executable, target.prefixArgs ?? [], agent === "codex" ? "codex-hooks" : undefined)
+    version = yield* versions.read(target.executable, target.prefixArgs ?? [])
   }
+  const hookNote = hooks.length > 0 ? hookVersionNote(agent, version) : null
   const grants = {
     profile: profileId, agent,
     skills: selected.map((skill) => skill.id),
     hooks: hooks.map((hook) => hook.id),
     mcp: mcp.map((server) => server.name),
     requiredMcpEnv: requiredEnvNames(mcp),
-    hookVersion: version
+    hookVersion: version,
+    ...(hookNote === null ? {} : { hookNote })
   }
   if (agent === "codex") {
     if (mcp.some((server) => CODEX_T3_SERVERS.has(server.name))) {
       return yield* fail("T3_NATIVE_MCP_COLLISION", "a selected MCP server uses a reserved T3 Code server name")
     }
-    const hookArgs = yield* Effect.fromResult(codexHookArgs(hooks, version))
+    const hookArgs = yield* Effect.fromResult(codexHookArgs(hooks))
     const mcpArgs = yield* Effect.fromResult(renderCodexMcpOverlays(mcp))
     const instructions = yield* Effect.fromResult(codexInstructionsArg(selected, prompt?.text, false))
     const argv = [...hookArgs, ...mcpArgs, ...(instructions === undefined ? [] : ["-c", instructions])]
@@ -77,7 +80,7 @@ export const prepareT3Native = Effect.fnUntraced(function*(manifest: Manifest, p
     return { report: { ...grants, overrideKeys, launchArgs: launchArgs(argv) }, skipped }
   }
 
-  const hookSettings = yield* Effect.fromResult(claudeHookSettings(hooks, version))
+  const hookSettings = yield* Effect.fromResult(claudeHookSettings(hooks))
   const { mcpServers } = yield* Effect.fromResult(renderClaudeMcpConfig(mcp))
   const generated = [
     { relative: CLAUDE_PLUGIN_MANIFEST, content: jsonText({

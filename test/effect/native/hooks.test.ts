@@ -29,7 +29,7 @@ const codexFixture = () => {
   return f
 }
 
-const plan = (file: string, version: string) => loadManifest(file).pipe(
+const plan = (file: string, version: string | null) => loadManifest(file).pipe(
   Effect.flatMap((manifest) => planProfile(manifest, "dev", "codex", "degraded")),
   Effect.provideService(NativeVersion, { read: () => Effect.succeed(version) })
 )
@@ -49,14 +49,49 @@ test.skipIf(process.platform === "win32")("Codex plan renders only selected hook
   expect(JSON.stringify(withHooks.launch.args)).not.toContain("/does/not/exist")
 })
 
-test.skipIf(process.platform === "win32")("unknown grants, unqualified versions and ignored native matchers refuse", async () => {
+test.skipIf(process.platform === "win32")("unknown grants and ignored native matchers refuse", async () => {
   const f = codexFixture()
-  expect(await failure(plan(f.file, "0.9.0"))).toMatchObject({ code: "PLAN_HOOK_VERSION" })
   f.data.hooks.definitions.active.event = "UserPromptSubmit"
   f.save()
   expect(await failure(plan(f.file, "0.179.0"))).toMatchObject({ code: "PLAN_HOOK_EVENT" })
   f.data.profiles.dev.hooks.exclude.push("missing")
   expect(validateManifestData(f.data)).toMatchObject({ _tag: "Failure", failure: { code: "MANIFEST_INVALID" } })
+})
+
+test.skipIf(process.platform === "win32")("every harness passes hooks on every version and flags only old or unreadable ones", async () => {
+  const f = fixture()
+  f.data.version = 2
+  f.data.native = { codex: { identity: "isolated" }, claude: { identity: "isolated" }, pi: { identity: "isolated" } }
+  f.write("hook.ts", "export default function () {}")
+  const module = `${f.root}/hook.ts`
+  const command = process.execPath
+  f.data.targets = Object.fromEntries(["codex", "claude", "pi", "omp"].map((agent) => [agent, { executable: process.execPath, env: [] }]))
+  f.data.hooks = {
+    definitions: {
+      codex: { agent: "codex", event: "PreToolUse", command },
+      claude: { agent: "claude", event: "PreToolUse", command },
+      pi: { agent: "pi", module },
+      omp: { agent: "omp", module }
+    },
+    base: ["codex", "claude", "pi", "omp"]
+  }
+  f.save()
+  const manifest = await run(loadManifest(f.file))
+  for (const [agent, mode, tested] of [
+    ["codex", "degraded", "0.171.0"], ["claude", "degraded", "2.1.333"], ["pi", "strict", "1.4.0"], ["omp", "degraded", "19.4.1"]
+  ] as const) {
+    for (const version of ["0.0.1", tested, "99.0.0", null]) {
+      const p = await run(planProfile(manifest, "dev", agent, mode).pipe(
+        Effect.provideService(NativeVersion, { read: () => Effect.succeed(version) })
+      ))
+      if (!p.launch || "refused" in p.launch) throw new Error(`expected a usable ${agent} plan on ${version}`)
+      const delivered = agent === "claude" ? JSON.stringify(p.settings.hooks) : JSON.stringify(p.launch.args)
+      expect(delivered, `${agent} ${version}`).toContain(agent === "pi" || agent === "omp" ? module : command)
+      const flagged = version === null || version === "0.0.1"
+      expect((p.launch.notices ?? []).some((line) => line.includes("passes the selected hooks anyway")), `${agent} ${version}`).toBe(flagged)
+      expect(JSON.stringify(p).includes("may ignore them")).toBe(flagged)
+    }
+  }
 })
 
 test("a Codex launch with grants preserves its native review and selection", () => {
