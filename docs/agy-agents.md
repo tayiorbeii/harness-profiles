@@ -36,6 +36,7 @@ agy --agent ui-expert --add-dir ~/.gemini/config/hprof-hooks/ui-expert
 ```
 
 - The hooks run only when `--add-dir` is given. The T3 shim adds it for you and stops if the file is missing.
+- On Windows, hook commands are written for `cmd.exe`. The T3 shim still needs a POSIX host.
 - `--hooks-dir <dir>` changes the location. The default is `hprof-hooks` next to the agents directory.
 - The hook folder becomes a workspace folder, so the agent can see and edit it. Re-running the exporter refuses a changed file instead of overwriting it.
 - When a profile no longer has hook grants, the exporter empties its file so that a kept `--add-dir` runs nothing.

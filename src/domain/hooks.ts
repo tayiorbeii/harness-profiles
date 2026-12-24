@@ -31,19 +31,20 @@ const CommandHook = Schema.Struct({
     !Object.keys(fields).some((key) => RENDERED.includes(key)) || `options cannot set ${RENDERED.join(", ")}`
   )))
 })
-/** A complete native handler that is not a command, e.g. `http`, `mcp_tool`, `prompt` or `agent`. */
+/** A complete native handler that is not a command, e.g. `http`, `mcp_tool`, `prompt` or `agent`. For Hermes, `http` is an outbound webhook. */
 const HandlerHook = Schema.Struct({
-  agent: Schema.Literals(["codex", "claude"]),
+  agent: Schema.Literals(["codex", "claude", "hermes"]),
   event,
   matcher: Schema.optionalKey(matcher),
   handler: NativeFields.check(Schema.makeFilter((fields) =>
     typeof fields.type === "string" && fields.type !== "" && fields.type !== "command" || "expected a native handler type other than command"
   ))
 })
+const MODULE_FILE = /\.[cm]?[jt]s$/
 const ModuleHook = Schema.Struct({
   agent: Schema.Literals(["pi", "omp"]),
   module: literal.check(Schema.makeFilter((value) =>
-    isAbsoluteWithoutTraversal(value) && /\.(?:js|ts)$/.test(value) || "expected an absolute .js or .ts hook module path without traversal"
+    isAbsoluteWithoutTraversal(value) && MODULE_FILE.test(value) || "expected an absolute JavaScript or TypeScript hook module path without traversal"
   ))
 })
 const Hook = Schema.Union([ModuleHook, HandlerHook, CommandHook])
@@ -131,8 +132,8 @@ export const resolveHookModules = Effect.fnUntraced(function*(hooks: ReadonlyArr
     }
     const file = yield* fs.realPath(hook.module).pipe(Effect.orElseSucceed(() => undefined))
     const info = file === undefined ? undefined : yield* fs.stat(file).pipe(Effect.orElseSucceed(() => undefined))
-    if (!file || info?.type !== "File" || !/\.(?:js|ts)$/.test(file)) {
-      return yield* hookError("PLAN_HOOK_COMMAND", `hook ${hook.id}: module must resolve to a regular .js or .ts file`)
+    if (!file || info?.type !== "File" || !MODULE_FILE.test(file)) {
+      return yield* hookError("PLAN_HOOK_COMMAND", `hook ${hook.id}: module must resolve to a regular JavaScript or TypeScript file`)
     }
     modules.add(file)
   }

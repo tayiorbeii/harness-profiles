@@ -1,6 +1,6 @@
 /** Antigravity reads hooks from `.agents/hooks.json` in every workspace folder, including `--add-dir` folders. */
 import { Result } from "effect"
-import { hookError, shellHookCommand, type SelectedNativeHook } from "../../domain/hooks.ts"
+import { hookCommandText, hookError, type SelectedNativeHook } from "../../domain/hooks.ts"
 import type { PlanError } from "../../domain/errors.ts"
 import { digest } from "../../domain/paths.ts"
 
@@ -16,17 +16,17 @@ type HookSpec = Readonly<Record<string, ReadonlyArray<unknown>>>
 export const agyHookSpec = (
   hooks: ReadonlyArray<SelectedNativeHook>, platform: NodeJS.Platform = process.platform
 ): Result.Result<HookSpec, PlanError> => {
-  if (hooks.length > 0 && platform === "win32") {
-    return Result.fail(hookError("PLAN_HOOK_UNSUPPORTED", "Antigravity hook folders require a POSIX host"))
-  }
   const events: Record<string, Array<unknown>> = {}
   for (const hook of hooks) {
     if ("handler" in hook) return Result.fail(hookError("PLAN_HOOK_UNSUPPORTED", `hook ${hook.id}: Antigravity runs command hooks only`))
     if (hook.matcher !== undefined && FLAT_EVENTS.has(hook.event)) {
       return Result.fail(hookError("PLAN_HOOK_EVENT", `Antigravity has no matcher on ${hook.event}; remove it from hook ${hook.id}`))
     }
+    // Antigravity runs the text through sh, or cmd.exe on Windows.
+    const command = hookCommandText(hook, platform)
+    if (Result.isFailure(command)) return Result.fail(command.failure)
     const handler = {
-      type: "command", command: shellHookCommand(hook),
+      type: "command", command: command.success,
       ...(hook.timeout === undefined ? {} : { timeout: hook.timeout }),
       ...hook.options
     }
