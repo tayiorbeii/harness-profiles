@@ -24,15 +24,26 @@ beforeAll(() => {
   if (build.exitCode !== 0) throw new Error(build.stderr.toString())
   binary = path.join(temp("hprof-relocated-"), `profiles-tool${exe}`)
   fs.copyFileSync(out, binary); fs.chmodSync(binary, 0o755)
-  fs.rmSync(path.dirname(out), { recursive: true, force: true })
+  remove(path.dirname(out))
   elsewhere = temp("hprof-cwd-")
   // Poison files the runtime must not autoload from the invocation directory.
   fs.writeFileSync(path.join(elsewhere, ".env"), "HPROF_POISON=1\n")
   fs.writeFileSync(path.join(elsewhere, "bunfig.toml"), "preload = [\"./poison.ts\"]\n")
   fs.writeFileSync(path.join(elsewhere, "poison.ts"), "console.log('POISON-PRELOADED')\n")
 }, 120_000)
+// Windows can hold a lock on an executable briefly after it exits.
+const remove = (dir: string) => {
+  for (let attempt = 1; ; attempt++) {
+    try { return fs.rmSync(dir, { recursive: true, force: true }) }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? ""
+      if (attempt === 20 || !["EBUSY", "EPERM", "ENOTEMPTY"].includes(code)) throw error
+      Bun.sleepSync(100)
+    }
+  }
+}
 afterAll(() => {
-  for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs) remove(dir)
 })
 
 const exec = (args: ReadonlyArray<string>) => {

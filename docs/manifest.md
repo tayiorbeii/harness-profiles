@@ -149,11 +149,31 @@ Two more fields cover the rest of each harness's hook format:
 ```
 
 - `options` adds native fields to a command hook, such as `async`, `statusMessage`, `onFailure` or `if`. It cannot replace the fields hprof renders (`type`, `command`, `args`, `timeout`, `matcher`) or `shell`, which hprof's quoting depends on.
-- `handler` replaces `command` for Claude Code and Codex. It is the complete native handler object for a type other than `command`: `http`, `mcp_tool`, `prompt` or `agent` in Claude Code, and `mcp_tool` in Codex. Its `timeout` goes inside the object. An `mcp_tool` handler names a server by its hprof MCP name.
+- `handler` replaces `command` for Claude Code, Codex and Hermes. It is the complete native handler object for a type other than `command`: `http`, `mcp_tool`, `prompt` or `agent` in Claude Code, `mcp_tool` in Codex, and `http` or `plugin` in Hermes. Its `timeout` goes inside the object. An `mcp_tool` handler names a server by its hprof MCP name.
 
 The harness validates these fields. hprof refuses literal credentials in them; use the harness's own environment references, as in the header above.
 
-For Pi and OMP, use `{"agent":"pi","module":"/opt/tools/my-pi-hook.ts"}` or `{"agent":"omp","module":"/opt/tools/my-omp-hook.ts"}`. The factory calls the harness's native `pi.on(...)` to register lifecycle callbacks. Command-specific fields are unavailable for modules. Hermes accepts command definitions with Hermes event names such as `on_session_start`, rendered with `hprof render <manifest> <profile> hermes --target <existing-profile>`.
+For Pi and OMP, use `{"agent":"pi","module":"/opt/tools/my-pi-hook.ts"}` or `{"agent":"omp","module":"/opt/tools/my-omp-hook.ts"}`. The file can be `.js`, `.ts`, `.mjs`, `.mts`, `.cjs` or `.cts`. The factory calls the harness's native `pi.on(...)` to register lifecycle callbacks. Command-specific fields are unavailable for modules. Hermes accepts command definitions with Hermes event names such as `on_session_start`, rendered with `hprof render <manifest> <profile> hermes --target <existing-profile>`.
+
+A Hermes `http` handler becomes a `hooks.outbound` webhook, which sends the event to a URL and cannot block or change it. Name the environment variable that holds the signing secret; hprof refuses an inline `secret`:
+
+```json
+"tool-monitor": {
+  "agent": "hermes", "event": "post_tool_call", "matcher": "terminal|delegate_task",
+  "handler": { "type": "http", "url": "https://metrics.example.com/hooks/hermes", "secret_env": "HERMES_WEBHOOK_SECRET", "timeout": 10 }
+}
+```
+
+Hermes sends each event to a given URL once, so hprof refuses two hooks with the same event and URL.
+
+A Python plugin's hooks are granted by name. The whole plugin is enabled, with every hook it registers; `event` records the one you want it for:
+
+```json
+"retry-rules": {
+  "agent": "hermes", "event": "transform_api_error_classification",
+  "handler": { "type": "plugin", "name": "retry-rules" }
+}
+```
 
 Portable manifests retain `"command": null` or `"module": null` in each bound definition. The local bindings supply the corresponding absolute path under `hooks.definitions.<id>`. Use `hprof setup <manifest> --hook <id>=<absolute-path>` to create a binding preview. Arguments remain manifest data, so keep them portable when sharing a manifest.
 

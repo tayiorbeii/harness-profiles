@@ -3,7 +3,7 @@ import type { PlanError } from "../../domain/errors.ts"
 import { hookCommandText, hookError, type SelectedNativeHook } from "../../domain/hooks.ts"
 
 /** Codex ignores a matcher on these, so the hook would run more often than the manifest says. */
-const UNMATCHED = new Set(["UserPromptSubmit", "Stop", "Interrupt"])
+const UNMATCHED = new Set(["UserPromptSubmit", "Stop", "Interrupt", "PreModelRequest", "PostModelRequest"])
 /** Codex parses these handler types and never runs them. */
 const SKIPPED = new Set(["prompt", "agent"])
 

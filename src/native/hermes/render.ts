@@ -36,7 +36,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { isAlias, isMap, isPair, isScalar, isSeq, parseDocument, Scalar, stringify as stringifyYaml, visit, type ScalarTag, type YAMLMap, type YAMLSeq } from "yaml"
 import type { SelectedNativeHook } from "../../domain/hooks.ts"
-import { hermesHookFragment, HERMES_HOOK_POLICY } from "./hooks.ts"
+import { hermesHookFragment, hermesPlugins, HERMES_HOOK_POLICY } from "./hooks.ts"
 import { inside } from "../../domain/paths.ts"
 import {
   type GrantedSkill,
@@ -1231,6 +1231,8 @@ export const renderHermes = (input: {
   const shadows = grants.filter((g) => g.afterApply === "shadowed-by-local").map((g) => g.name)
   const createShadows = grants.filter((g) => g.afterApply === "shadowed-by-create-dir").map((g) => g.name)
   const qualified = input.runtime.version === HERMES_QUALIFIED_VERSION && input.runtime.exactRelease === true
+  const plugins = hermesPlugins(input.hooks ?? [])
+  const hasHooks = (input.hooks ?? []).length > 0
   const exportInfo = independence([...desired, ...(input.hooks ?? []).flatMap((hook) => "command" in hook ? [hook.command] : [])], input.stateRoot)
   return {
     harness: "hermes",
@@ -1240,11 +1242,11 @@ export const renderHermes = (input: {
     runtime: { ...input.runtime, qualifiedAgainst: HERMES_QUALIFIED_VERSION, qualified },
     fragment: {
       format: "yaml",
-      text: stringifyYaml({ skills: { external_dirs: desired }, ...(hooks.success === undefined ? {} : { hooks: hooks.success }) }),
-      apply: `merge into ${path.join(facts.target, "config.yaml")} (replace skills.external_dirs)${hooks.success === undefined ? "" : `. ${HERMES_HOOK_POLICY}`}; hprof writes nothing and restarts nothing`
+      text: stringifyYaml({ skills: { external_dirs: desired }, ...(hooks.success === undefined ? {} : { hooks: hooks.success }), ...(plugins.length === 0 ? {} : { plugins: { enabled: plugins } }) }),
+      apply: `merge into ${path.join(facts.target, "config.yaml")} (replace skills.external_dirs)${hasHooks ? `. ${HERMES_HOOK_POLICY}` : ""}${plugins.length === 0 ? "" : " Add the plugin names to plugins.enabled and keep existing names. Hermes loads each plugin from its own plugin directories, so install it there first."}; hprof writes nothing and restarts nothing`
     },
-    ...(hooks.success === undefined ? {} : { hooks: { selected: input.hooks!, policy: HERMES_HOOK_POLICY } }),
-    export: hooks.success && exportInfo.kind === "independent"
+    ...(!hasHooks ? {} : { hooks: { selected: input.hooks!, policy: HERMES_HOOK_POLICY } }),
+    export: hasHooks && exportInfo.kind === "independent"
       ? { ...exportInfo, note: "native-usable without hprof or its state: canonical skill mounts and local hook commands" }
       : exportInfo,
     strictness: {

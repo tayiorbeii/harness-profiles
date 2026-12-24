@@ -50,18 +50,19 @@ test.skipIf(process.platform === "win32")("T3 Claude prepares a plugin containin
   f.data.hooks = {
     definitions: {
       start: { agent: "claude", event: "SessionStart", command: process.execPath },
+      tools: { agent: "claude", event: "PreToolUse", matcher: "mcp__docs__check|mcp__native__x|mcp__docs-old__.*", command: process.execPath, options: { if: "mcp__docs__check" } },
       own: { agent: "claude", event: "Stop", handler: { type: "mcp_tool", server: "docs", tool: "check" } },
       ambient: { agent: "claude", event: "Stop", handler: { type: "mcp_tool", server: "native", tool: "check" } },
       excluded: { agent: "claude", event: "SessionStart", command: "/absent" }
     },
-    base: ["start", "own", "ambient", "excluded"]
+    base: ["start", "own", "ambient", "excluded", "tools"]
   }
   f.data.profiles.dev.hooks = { add: [], exclude: ["excluded"] }
   f.save()
   const r = f.command("claude")
   expect(r.exitCode, r.stderr.toString()).toBe(0)
   const preview = JSON.parse(r.stdout.toString())
-  expect(preview).toMatchObject({ applied: false, skills: ["alpha", "gamma"], hooks: ["ambient", "own", "start"], mcp: ["docs"], requiredMcpEnv: ["FIXTURE_TOKEN"] })
+  expect(preview).toMatchObject({ applied: false, skills: ["alpha", "gamma"], hooks: ["ambient", "own", "start", "tools"], mcp: ["docs"], requiredMcpEnv: ["FIXTURE_TOKEN"] })
   expect(f.command("claude", "--apply", "--expect", "invalid").stderr.toString()).toContain("CONFIG_PREVIEW_REQUIRED")
   expect(fs.existsSync(f.data.stateRoot)).toBe(false)
 
@@ -76,6 +77,10 @@ test.skipIf(process.platform === "win32")("T3 Claude prepares a plugin containin
     name: "hprof-dev", version: "0.0.0",
     hooks: {
       SessionStart: [{ hooks: [{ type: "command", command: `'${process.execPath}'` }] }],
+      PreToolUse: [{
+        matcher: "mcp__plugin_hprof-dev_docs__check|mcp__native__x|mcp__docs-old__.*",
+        hooks: [{ type: "command", command: `'${process.execPath}'`, if: "mcp__plugin_hprof-dev_docs__check" }]
+      }],
       // Claude Code finds a plugin's own server only by its namespaced name.
       Stop: [
         { hooks: [{ type: "mcp_tool", server: "native", tool: "check" }] },
@@ -86,6 +91,9 @@ test.skipIf(process.platform === "win32")("T3 Claude prepares a plugin containin
   })
   expect(fs.readdirSync(path.join(generation, "skills")).sort()).toEqual(["alpha", "gamma"])
   expect(JSON.parse(apply().stdout.toString()).unchanged).toBe(true)
+  f.data.hooks.definitions.tools.matcher = "mcp__(docs|other)__.*"
+  f.save()
+  expect(f.command("claude").stderr.toString()).toContain("T3_NATIVE_HOOK_MATCHER")
 })
 
 test("T3 Codex emits only grant overrides and leaves the native home to T3", () => {

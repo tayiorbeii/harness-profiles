@@ -31,19 +31,20 @@ const CommandHook = Schema.Struct({
     !Object.keys(fields).some((key) => RENDERED.includes(key)) || `options cannot set ${RENDERED.join(", ")}`
   )))
 })
-/** A complete native handler that is not a command, e.g. `http`, `mcp_tool`, `prompt` or `agent`. */
+/** A complete native handler that is not a command, e.g. `http`, `mcp_tool`, `prompt` or `agent`. For Hermes, `http` is an outbound webhook. */
 const HandlerHook = Schema.Struct({
-  agent: Schema.Literals(["codex", "claude"]),
+  agent: Schema.Literals(["codex", "claude", "hermes"]),
   event,
   matcher: Schema.optionalKey(matcher),
   handler: NativeFields.check(Schema.makeFilter((fields) =>
     typeof fields.type === "string" && fields.type !== "" && fields.type !== "command" || "expected a native handler type other than command"
   ))
 })
+const MODULE_FILE = /\.[cm]?[jt]s$/
 const ModuleHook = Schema.Struct({
   agent: Schema.Literals(["pi", "omp"]),
   module: literal.check(Schema.makeFilter((value) =>
-    isAbsoluteWithoutTraversal(value) && /\.(?:js|ts)$/.test(value) || "expected an absolute .js or .ts hook module path without traversal"
+    isAbsoluteWithoutTraversal(value) && MODULE_FILE.test(value) || "expected an absolute JavaScript or TypeScript hook module path without traversal"
   ))
 })
 const Hook = Schema.Union([ModuleHook, HandlerHook, CommandHook])
@@ -74,16 +75,34 @@ export const selectHooks = (catalog: HookCatalog | undefined, selection: HookSel
 
 const SECRET_NAME = /token|secret|passw(?:or)?d|api[-_]?key|private[-_]?key|access[-_]?key|credential|cookie|authorization/i
 
+const SECRET_FIELD = /(?:token|secret|passw(?:or)?d|api[-_]?key|private[-_]?key|access[-_]?key|credentials?|cookie|authorization)$/i
+const REFERENCE = /\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[^{}]+\})/g
+
+/** True when only references, an authorization scheme and cookie names remain. */
+const onlyReferences = (value: string): boolean =>
+  value.replace(REFERENCE, "").split(/[;,\s]+/).every((word) => /^(?:basic|bearer|token|[\w.-]+=)?$/i.test(word))
+
+/** Position of the first argument that holds a literal credential, by its shape or by the option before it. */
+const secretArg = (args: ReadonlyArray<string>): number | undefined => {
+  const found = args.findIndex((arg, index) => {
+    if (looksLikeCredential(arg)) return true
+    const option = /^--?([^=]+)=(.*)$/s.exec(arg)
+    const name = option?.[1] ?? /^--?(.+)$/s.exec(args[index - 1] ?? "")?.[1]
+    const value = option?.[2] ?? arg
+    // A path names the file that holds the secret; another option means the first one takes no value.
+    return name !== undefined && !name.includes("=") && SECRET_FIELD.test(name) && value !== "" && !/^[-$/~.]/.test(value) && !/^[A-Za-z]:[\\/]/.test(value)
+  })
+  return found < 0 ? undefined : found
+}
+
 /** Path of the first literal credential in native handler fields, which plans and launch arguments would expose. */
 const secretField = (value: unknown, at: ReadonlyArray<string> = []): string | undefined => {
   if (typeof value === "string") {
-    const key = at.at(-1) ?? ""
+    const key = at.filter((name) => !/^\d+$/.test(name)).at(-1) ?? ""
     if (at.at(-2) === "headers") {
-      const reference = /\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/g
-      const literalText = value.replace(reference, "")
-      if (looksLikeCredential(literalText) || (SECRET_NAME.test(key) && literalText === value)) return at.join(".")
-      return undefined
+      return looksLikeCredential(value.replace(REFERENCE, "")) || (SECRET_NAME.test(key) && !onlyReferences(value)) ? at.join(".") : undefined
     }
+    if (SECRET_FIELD.test(key) && !onlyReferences(value)) return at.join(".")
     if (key === "url" && URL.canParse(value)) {
       const url = new URL(value)
       if (url.username || url.password || [...url.searchParams].some(([name, text]) => SECRET_NAME.test(name) || looksLikeCredential(text))) return at.join(".")
@@ -106,6 +125,10 @@ export const checkHookCommands = Effect.fnUntraced(function*(hooks: ReadonlyArra
     const secret = "module" in hook ? undefined : secretField("handler" in hook ? hook.handler : hook.options)
     if (secret !== undefined) {
       return yield* hookError("PLAN_HOOK_COMMAND", `hook ${hook.id}: ${secret} holds a literal secret; use the harness's own environment reference`)
+    }
+    const arg = "command" in hook ? secretArg(hook.args ?? []) : undefined
+    if (arg !== undefined) {
+      return yield* hookError("PLAN_HOOK_COMMAND", `hook ${hook.id}: args.${arg} holds a literal secret; let the hook read it from its environment or a file`)
     }
     if ("handler" in hook) {
       commands.push(hook)
@@ -131,8 +154,8 @@ export const resolveHookModules = Effect.fnUntraced(function*(hooks: ReadonlyArr
     }
     const file = yield* fs.realPath(hook.module).pipe(Effect.orElseSucceed(() => undefined))
     const info = file === undefined ? undefined : yield* fs.stat(file).pipe(Effect.orElseSucceed(() => undefined))
-    if (!file || info?.type !== "File" || !/\.(?:js|ts)$/.test(file)) {
-      return yield* hookError("PLAN_HOOK_COMMAND", `hook ${hook.id}: module must resolve to a regular .js or .ts file`)
+    if (!file || info?.type !== "File" || !MODULE_FILE.test(file)) {
+      return yield* hookError("PLAN_HOOK_COMMAND", `hook ${hook.id}: module must resolve to a regular JavaScript or TypeScript file`)
     }
     modules.add(file)
   }
@@ -145,19 +168,23 @@ export const shellHookCommand = (hook: SelectedCommandHook): string =>
 
 /**
  * The same text for Windows, where harnesses run it through cmd.exe or split it natively.
- * cmd.exe expands %NAME% inside quotes and has no portable escape for a quote, so words with
- * either return undefined and the caller refuses them.
+ * cmd.exe expands %NAME% inside quotes (and !NAME! with delayed expansion on) and has no portable
+ * escape for a quote, so words with any of these return undefined and the caller refuses them.
  */
 export const windowsHookCommand = (hook: SelectedCommandHook): string | undefined => {
   const words = [hook.command, ...(hook.args ?? [])]
-  return words.some((word) => /["%]/.test(word)) ? undefined : words.map((word) => `"${word.replace(/\\+$/, "$&$&")}"`).join(" ")
+  return words.some((word) => /["%!]/.test(word)) ? undefined : words.map((word) => `"${word.replace(/\\+$/, "$&$&")}"`).join(" ")
 }
 
 /** Command text for this platform, or the reason it cannot be written safely. */
 export const hookCommandText = (hook: SelectedCommandHook, platform: NodeJS.Platform): Result.Result<string, PlanError> => {
   if (platform !== "win32") return Result.succeed(shellHookCommand(hook))
   const text = windowsHookCommand(hook)
-  return text === undefined
-    ? Result.fail(hookError("PLAN_HOOK_COMMAND", `hook ${hook.id}: Windows command text cannot hold " or %; move that value into the hook's own configuration`))
+  if (text === undefined) {
+    return Result.fail(hookError("PLAN_HOOK_COMMAND", `hook ${hook.id}: Windows command text cannot hold ", % or !; move that value into the hook's own configuration`))
+  }
+  // cmd.exe stops at 8191 characters, including the harness's own `cmd.exe /C` prefix.
+  return text.length > 8000
+    ? Result.fail(hookError("PLAN_HOOK_COMMAND", `hook ${hook.id}: Windows command text exceeds 8000 characters; shorten the arguments`))
     : Result.succeed(text)
 }
