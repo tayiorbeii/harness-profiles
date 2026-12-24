@@ -80,11 +80,17 @@ export const prepareT3Native = Effect.fnUntraced(function*(manifest: Manifest, p
     return { report: { ...grants, overrideKeys, launchArgs: launchArgs(argv) }, skipped }
   }
 
-  const hookSettings = yield* Effect.fromResult(claudeHookSettings(hooks))
+  const plugin = `hprof-${profileId}`
+  // Claude Code namespaces a plugin's servers, and an mcp_tool hook naming the plain server never runs.
+  const hookSettings = yield* Effect.fromResult(claudeHookSettings(hooks.map((hook) =>
+    "handler" in hook && hook.handler.type === "mcp_tool" && mcp.some((server) => server.name === hook.handler.server)
+      ? { ...hook, handler: { ...hook.handler, server: `plugin:${plugin}:${hook.handler.server}` } }
+      : hook
+  )))
   const { mcpServers } = yield* Effect.fromResult(renderClaudeMcpConfig(mcp))
   const generated = [
     { relative: CLAUDE_PLUGIN_MANIFEST, content: jsonText({
-      name: `hprof-${profileId}`,
+      name: plugin,
       version: "0.0.0",
       ...(hookSettings === undefined ? {} : { hooks: hookSettings }),
       ...(mcp.length === 0 ? {} : { mcpServers })

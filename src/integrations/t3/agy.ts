@@ -1,5 +1,5 @@
 /** T3's Antigravity driver supplies ACP args and a private GEMINI_HOME; retain both. */
-export const renderT3AgyShim = (binary: string, name: string, agentFile: string): string => {
+export const renderT3AgyShim = (binary: string, name: string, agentFile: string, hookDir?: string): string => {
   const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`
   return `#!/bin/sh
 set -eu
@@ -29,7 +29,8 @@ if [ "\${1:-}" = acp ]; then
   else
     ln -s "$agent_file" "$target"
   fi
-  exec ${quote(binary)} "$@" --agent "$agent_name"
+${hookDir === undefined ? "" : `  [ -f ${quote(`${hookDir}/.agents/hooks.json`)} ] || fail
+`}  exec ${quote(binary)} "$@" --agent "$agent_name"${hookDir === undefined ? "" : ` --add-dir ${quote(hookDir)}`}
 fi
 exec ${quote(binary)} "$@"
 `

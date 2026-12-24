@@ -35,7 +35,7 @@ import { Effect, FileSystem, Result } from "effect"
 import * as os from "node:os"
 import * as path from "node:path"
 import { isAlias, isMap, isPair, isScalar, isSeq, parseDocument, Scalar, stringify as stringifyYaml, visit, type ScalarTag, type YAMLMap, type YAMLSeq } from "yaml"
-import type { SelectedCommandHook } from "../../domain/hooks.ts"
+import type { SelectedNativeHook } from "../../domain/hooks.ts"
 import { hermesHookFragment, HERMES_HOOK_POLICY } from "./hooks.ts"
 import { inside } from "../../domain/paths.ts"
 import {
@@ -1062,7 +1062,7 @@ export interface HermesRender {
   readonly target: { readonly kind: "hermes-profile"; readonly path: string; readonly configFile: string; readonly configPresent: boolean }
   readonly runtime: RuntimeFacts & { readonly qualifiedAgainst: string; readonly qualified: boolean }
   readonly fragment: { readonly format: "yaml"; readonly text: string; readonly apply: string }
-  readonly hooks?: { readonly selected: ReadonlyArray<SelectedCommandHook>; readonly policy: string }
+  readonly hooks?: { readonly selected: ReadonlyArray<SelectedNativeHook>; readonly policy: string }
   readonly export: ReturnType<typeof independence>
   readonly strictness: { readonly strict: false; readonly reasons: ReadonlyArray<string> }
   readonly grants: ReadonlyArray<{
@@ -1104,7 +1104,7 @@ export const renderHermes = (input: {
   readonly mode: RenderMode
   readonly stateRoot: string
   readonly mcpSelected: ReadonlyArray<string>
-  readonly hooks?: ReadonlyArray<SelectedCommandHook>
+  readonly hooks?: ReadonlyArray<SelectedNativeHook>
 }): HermesRender | RenderError => {
   const { facts, granted } = input
   const hooks = hermesHookFragment(input.hooks ?? [])
@@ -1231,7 +1231,7 @@ export const renderHermes = (input: {
   const shadows = grants.filter((g) => g.afterApply === "shadowed-by-local").map((g) => g.name)
   const createShadows = grants.filter((g) => g.afterApply === "shadowed-by-create-dir").map((g) => g.name)
   const qualified = input.runtime.version === HERMES_QUALIFIED_VERSION && input.runtime.exactRelease === true
-  const exportInfo = independence([...desired, ...(input.hooks ?? []).map((hook) => hook.command)], input.stateRoot)
+  const exportInfo = independence([...desired, ...(input.hooks ?? []).flatMap((hook) => "command" in hook ? [hook.command] : [])], input.stateRoot)
   return {
     harness: "hermes",
     mode: input.mode,

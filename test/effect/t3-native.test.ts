@@ -50,16 +50,18 @@ test.skipIf(process.platform === "win32")("T3 Claude prepares a plugin containin
   f.data.hooks = {
     definitions: {
       start: { agent: "claude", event: "SessionStart", command: process.execPath },
+      own: { agent: "claude", event: "Stop", handler: { type: "mcp_tool", server: "docs", tool: "check" } },
+      ambient: { agent: "claude", event: "Stop", handler: { type: "mcp_tool", server: "native", tool: "check" } },
       excluded: { agent: "claude", event: "SessionStart", command: "/absent" }
     },
-    base: ["start", "excluded"]
+    base: ["start", "own", "ambient", "excluded"]
   }
   f.data.profiles.dev.hooks = { add: [], exclude: ["excluded"] }
   f.save()
   const r = f.command("claude")
   expect(r.exitCode, r.stderr.toString()).toBe(0)
   const preview = JSON.parse(r.stdout.toString())
-  expect(preview).toMatchObject({ applied: false, skills: ["alpha", "gamma"], hooks: ["start"], mcp: ["docs"], requiredMcpEnv: ["FIXTURE_TOKEN"] })
+  expect(preview).toMatchObject({ applied: false, skills: ["alpha", "gamma"], hooks: ["ambient", "own", "start"], mcp: ["docs"], requiredMcpEnv: ["FIXTURE_TOKEN"] })
   expect(f.command("claude", "--apply", "--expect", "invalid").stderr.toString()).toContain("CONFIG_PREVIEW_REQUIRED")
   expect(fs.existsSync(f.data.stateRoot)).toBe(false)
 
@@ -72,7 +74,14 @@ test.skipIf(process.platform === "win32")("T3 Claude prepares a plugin containin
   const plugin = JSON.parse(fs.readFileSync(path.join(generation, ".claude-plugin/plugin.json"), "utf8"))
   expect(plugin).toEqual({
     name: "hprof-dev", version: "0.0.0",
-    hooks: { SessionStart: [{ hooks: [{ type: "command", command: `'${process.execPath}'` }] }] },
+    hooks: {
+      SessionStart: [{ hooks: [{ type: "command", command: `'${process.execPath}'` }] }],
+      // Claude Code finds a plugin's own server only by its namespaced name.
+      Stop: [
+        { hooks: [{ type: "mcp_tool", server: "native", tool: "check" }] },
+        { hooks: [{ type: "mcp_tool", server: "plugin:hprof-dev:docs", tool: "check" }] }
+      ]
+    },
     mcpServers: { docs: { type: "http", url: "https://docs.example.invalid/mcp", headers: { Authorization: "Bearer ${FIXTURE_TOKEN}" } } }
   })
   expect(fs.readdirSync(path.join(generation, "skills")).sort()).toEqual(["alpha", "gamma"])
